@@ -286,7 +286,7 @@ as $$
 declare
   v_row public.ludo_admin_pin%rowtype;
 begin
-  if p_pin is null or p_pin !~ '^\d{4,8}$' then
+  if p_pin is null or p_pin !~ '^[0-9]{4,8}$' then
     return false;
   end if;
   select * into v_row from public.ludo_admin_pin where id = 1;
@@ -296,7 +296,7 @@ begin
   if v_row.locked_until is not null and v_row.locked_until > now() then
     return false;
   end if;
-  if crypt(p_pin, v_row.pin_hash) = v_row.pin_hash then
+  if extensions.crypt(p_pin, v_row.pin_hash) = v_row.pin_hash then
     update public.ludo_admin_pin
     set failed_attempts = 0, locked_until = null, updated_at = now()
     where id = 1;
@@ -325,7 +325,7 @@ as $$
 declare
   v_exists boolean;
 begin
-  if p_pin is null or p_pin !~ '^\d{4,8}$' then
+  if p_pin is null or p_pin !~ '^[0-9]{4,8}$' then
     raise exception 'PIN must be 4 to 8 digits';
   end if;
   select exists (select 1 from public.ludo_admin_pin where id = 1) into v_exists;
@@ -334,12 +334,12 @@ begin
       raise exception 'Current PIN is wrong';
     end if;
     update public.ludo_admin_pin
-    set pin_hash = crypt(p_pin, gen_salt('bf')),
+    set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf')),
         failed_attempts = 0, locked_until = null, updated_at = now()
     where id = 1;
   else
     insert into public.ludo_admin_pin (id, pin_hash)
-    values (1, crypt(p_pin, gen_salt('bf')));
+    values (1, extensions.crypt(p_pin, extensions.gen_salt('bf')));
   end if;
   return true;
 end;
