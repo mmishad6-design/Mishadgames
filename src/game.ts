@@ -2,7 +2,28 @@ export type Color = "red" | "green" | "yellow" | "blue";
 export type Token = { progress: number };
 export type Player = { color: Color; name: string; ai: boolean; tokens: Token[]; departed?: boolean };
 
+export type AiDifficulty = "easy" | "medium" | "hard";
+
+/* Progress: each token contributes progress/56 of its journey (base = 0,
+ * centre = 100%). A player's percent is the total of its four tokens
+ * out of 4 x 56 steps. The whole game's percent is the average of the
+ * players' percents. */
+export function playerProgressPercent(player: Player): number {
+  const total = player.tokens.reduce((sum, token) => sum + Math.max(0, Math.min(56, token.progress)), 0);
+  return Math.round((total / (4 * 56)) * 100);
+}
+
+export function gameProgressPercent(players: Player[]): number {
+  if (!players.length) return 0;
+  return Math.round(players.reduce((sum, player) => sum + playerProgressPercent(player), 0) / players.length);
+}
+
 export const COLORS: Color[] = ["red", "green", "yellow", "blue"];
+export const AI_DIFFICULTIES: { id: AiDifficulty; label: string; hint: string }[] = [
+  { id: "easy", label: "Easy", hint: "Relaxed — the computer often picks a random move." },
+  { id: "medium", label: "Medium", hint: "The standard computer player." },
+  { id: "hard", label: "Hard", hint: "Sharp — it guards its tokens and hunts captures." }
+];
 export const COLOR_NAMES: Record<Color, string> = { red: "Red", green: "Green", yellow: "Yellow", blue: "Blue" };
 export const PALETTE: Record<Color, string> = { red: "#df5357", green: "#23966b", yellow: "#e5b63f", blue: "#4788ca" };
 
@@ -60,8 +81,12 @@ export function tokenPosition(color: Color, token: Token, index: number): [numbe
   return ROUTES[color][token.progress];
 }
 
-function isBlockade(players: Player[], x: number, y: number): boolean {
+/* A blockade is two or more OPPONENT tokens on one cell: nobody can pass
+ * through it or land on it. Your own tokens may stack freely on one cell
+ * (Ludo King style) — they never block your own movement. */
+function isBlockade(players: Player[], x: number, y: number, moverColor: Color): boolean {
   return players.some(player => {
+    if (player.color === moverColor) return false;
     const sameCell = player.tokens.filter(token => {
       if (token.progress < 0 || token.progress > 50) return false;
       const [tx, ty] = ROUTES[player.color][token.progress];
@@ -82,7 +107,7 @@ function pathIsClear(player: Player, token: Token, dice: number, players: Player
     const absoluteTrackIndex = (START[player.color] + step) % TRACK.length;
     if (Object.values(START).includes(absoluteTrackIndex)) continue;
     const [x, y] = ROUTES[player.color][step];
-    if (isBlockade(players, x, y)) return false;
+    if (isBlockade(players, x, y, player.color)) return false;
   }
   return true;
 }
@@ -166,9 +191,20 @@ function isThreatened(players: Player[], playerIndex: number, color: Color, prog
   });
 }
 
-export function chooseAiToken(players: Player[], playerIndex: number, dice: number, legal: number[]): number {
+export function chooseAiToken(players: Player[], playerIndex: number, dice: number, legal: number[], difficulty: AiDifficulty = "medium"): number {
   if (!legal.length || !players[playerIndex]) return -1;
+  // Easy: half the time just pick a random legal move — a clear mistake
+  // machine that still plays valid Ludo.
+  if (difficulty === "easy" && Math.random() < 0.5) {
+    return legal[Math.floor(Math.random() * legal.length)];
+  }
   const player = players[playerIndex];
+  // Hard plays the same heuristic but punishes danger much more and
+  // rewards safe squares and captures more, so it guards its tokens.
+  const threatPenalty = difficulty === "hard" ? -4200 : -1900;
+  const safeBonus = difficulty === "hard" ? 550 : 260;
+  const captureBonus = difficulty === "hard" ? 3000 : 2200;
+  const finishBonus = difficulty === "hard" ? 14000 : 12000;
   let best = legal[0];
   let bestScore = -Infinity;
 
@@ -182,13 +218,13 @@ export function chooseAiToken(players: Player[], playerIndex: number, dice: numb
 
     // Prioritise getting tokens into play, finishing, and capturing opponents.
     if (before === -1) score += 700;
-    if (after === 56) score += 12000;
+    if (after === 56) score += finishBonus;
     else if (after > 50 && before <= 50) score += 1100;
-    score += result.captured * 2200;
+    score += result.captured * captureBonus;
 
     if (after >= 0 && after <= 50) {
       const absolute = (START[player.color] + after) % TRACK.length;
-      if (SAFE.has(absolute)) score += 260;
+      if (SAFE.has(absolute)) score += safeBonus;
 
       const hasFriendlyToken = result.players[playerIndex].tokens.some((token, otherIndex) =>
         otherIndex !== index && token.progress >= 0 && token.progress <= 50 &&
@@ -196,7 +232,7 @@ export function chooseAiToken(players: Player[], playerIndex: number, dice: numb
       );
       if (hasFriendlyToken) score += 380;
 
-      if (isThreatened(result.players, playerIndex, player.color, after)) score -= 1900;
+      if (isThreatened(result.players, playerIndex, player.color, after)) score += threatPenalty;
     }
 
     // Prefer moving a token away from an exposed square when another move is otherwise comparable.

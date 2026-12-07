@@ -325,3 +325,25 @@
 .leave-room-btn{width:100%;margin-top:12px}
 .app-shell[data-theme="dark"] .online-notice{background:#1e3a28;color:#bfe8c9;border-color:#3c6b4c}
 .app-shell[data-theme="dark"] .online-warning{background:#3a2c14;color:#ffd9a0;border-color:#7a5c22}
+
+/* Features batch 2 — AI difficulty, progress %, history home, room link */
+.difficulty-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.difficulty-card{display:grid;gap:4px;text-align:left;padding:13px;border:1px solid #e0dbcf;border-radius:9px;background:#fbf9f3;color:#253a32}
+.difficulty-card b{font-size:13px}
+.difficulty-card small{color:#7a857b;font-size:10px;line-height:1.45}
+.difficulty-card.selected{border-color:#a98a51;background:#f5f0e4;box-shadow:inset 0 0 0 1px #c9b17f}
+.app-shell[data-theme="dark"] .difficulty-card{background:#223638;color:#e9e4d6;border-color:#455a53}
+.app-shell[data-theme="dark"] .difficulty-card.selected{background:#34463e;border-color:#c4a66b;color:#f3dfb3}
+.app-shell[data-theme="dark"] .difficulty-card small{color:#aab8aa}
+@media(max-width:560px){.difficulty-grid{grid-template-columns:1fr}}
+.turn-dice.six-streak{background:#b3564e;color:#fff8e9}
+.turn-dice.ai-chip{background:#ffffff14;border:1px solid #ffffff2a;color:#f4d28a}
+.game-progress{margin:10px 2px 0;text-align:center;color:#aeb9ad;font-size:11px;font-weight:600}
+.room-share-actions{display:flex;gap:8px;flex-wrap:wrap}
+.history-heading-actions{display:flex;align-items:center;gap:8px;flex:none}
+.history-clear{border:1px solid #c9a66b;border-radius:20px;background:transparent;color:#8b6c37;padding:7px 12px;font-size:10px;font-weight:800;letter-spacing:.5px}
+.history-empty{margin:16px 0 4px;padding:18px;border:1px dashed #c9bfa9;border-radius:10px;color:#7d887d;font-size:12px;line-height:1.6;text-align:center}
+.history-stats{grid-template-columns:repeat(4,1fr)}
+.app-shell[data-theme="dark"] .history-clear{color:#e0c486;border-color:#c4a66b}
+.app-shell[data-theme="dark"] .history-empty{color:#aab5a9;border-color:#42534d}
+@media(max-width:560px){.history-stats{grid-template-columns:repeat(2,1fr)}}
