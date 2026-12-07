@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {AI_DIFFICULTIES,COLORS,PALETTE,chooseAiToken,gameProgressPercent,legalTokens,moveToken,playerProgressPercent,tokenPosition,winner,type AiDifficulty,type Color,type Player} from "./game";
 import {supabase} from "./supabase";
+import AdminPanel from "./AdminPanel";
 import ThreeBoard from "./ThreeBoard";
 import TwoDBoard from "./TwoDBoard";
 type Mode="local"|"ai"|"online";
@@ -8,6 +9,23 @@ type Mode="local"|"ai"|"online";
 // games finished after this change — older entries simply don't have them
 // (shown as "—"), never backfilled with invented values.
 type MatchRecord={id:number;date:string;mode:Mode;players:string[];winner:string;durationSeconds?:number;captures?:number;sixes?:number;progress?:number[]};
+// Phase B — server history: rows from Supabase. Online matches are
+// recorded by the server when a game finishes (verified); local/AI
+// records are short uploads from phones (not verified). Only simple
+// fields ever leave the device: date, mode, player names, winner.
+type ServerMatch={id:string;played_at:string;mode:Mode;player_names:string[];winner_name:string;verified:boolean};
+// One display row: either a local record or a server row. Detail fields
+// (duration/captures/sixes/progress) only exist on local records.
+type DisplayMatch={key:string;id:number|string;date:string;mode:Mode;players:string[];winner:string;durationSeconds?:number;captures?:number;sixes?:number;progress?:number[];source:"local"|"server"};
+// Phase B — upload queue for finished local/AI matches: short records
+// (players, winner, mode, date) that could not be uploaded yet.
+type QueuedLocalMatch={players:string[];winner:string;mode:"local"|"ai";date:string};
+const HISTORY_UPLOAD_QUEUE_KEY="mishads-ludo-history-upload-queue";
+const loadUploadQueue=():QueuedLocalMatch[]=>{try{return JSON.parse(localStorage.getItem(HISTORY_UPLOAD_QUEUE_KEY)||"[]") as QueuedLocalMatch[];}catch{return [];}};
+const saveUploadQueue=(queue:QueuedLocalMatch[])=>{try{localStorage.setItem(HISTORY_UPLOAD_QUEUE_KEY,JSON.stringify(queue.slice(0,50)));}catch{/* The queue stays in memory for this session if storage is unavailable. */}};
+// Random per-device key used only to rate-limit uploads on the server.
+// It is not a player token and is never stored in the history table.
+const getSyncDeviceKey=()=>{let key=localStorage.getItem("mishads-ludo-sync-id");if(!key){key=crypto.randomUUID();localStorage.setItem("mishads-ludo-sync-id",key);}return key;};
 function modeLabel(mode:Mode){return mode==="ai"?"Vs AI":mode==="online"?"Online":"Local";}
 function formatDuration(totalSeconds:number){if(totalSeconds<60)return totalSeconds+" sec";const minutes=Math.floor(totalSeconds/60);if(minutes<60)return minutes+" min";const hours=Math.floor(minutes/60);return hours+" hr "+(minutes%60)+" min";}
 function createPlayers(count:number,mode:Mode,names:string[]):Player[]{
@@ -131,14 +149,41 @@ export default function App(){
  const gameStartedAtRef=useRef<number|null>(null),matchCapturesRef=useRef(0),matchSixesRef=useRef(0);
  const [historyModeFilter,setHistoryModeFilter]=useState<"all"|Mode>("all");
  const [historyPlayerFilter,setHistoryPlayerFilter]=useState("all");
- const [expandedMatchId,setExpandedMatchId]=useState<number|null>(null);
- const [sharedMatchId,setSharedMatchId]=useState<number|null>(null);
+ const [expandedMatchId,setExpandedMatchId]=useState<number|string|null>(null);
+ const [sharedMatchId,setSharedMatchId]=useState<number|string|null>(null);
  const [shareError,setShareError]=useState("");
  const shareTimer=useRef<number|undefined>(undefined);
  const [playerNames,setPlayerNames]=useState(["Player 1","Player 2","Player 3","Player 4"]);
  const [matchHistory,setMatchHistory]=useState<MatchRecord[]>(()=>{
   try{return JSON.parse(localStorage.getItem("mishads-ludo-history")||"[]") as MatchRecord[];}catch{return [];}
  });
+ // Phase B — server history for the home screen, merged with the local
+ // history below. Fetching is best-effort: the local history always works.
+ const [serverMatches,setServerMatches]=useState<ServerMatch[]>([]);
+ const [serverHistoryError,setServerHistoryError]=useState("");
+ const refreshServerHistory=async()=>{
+  try{
+   const {data,error}=await supabase.rpc("ludo_list_public_matches",{p_limit:50});
+   if(error)throw error;
+   setServerMatches((data||[]) as ServerMatch[]);
+   setServerHistoryError("");
+  }catch{setServerHistoryError("Online history is unavailable right now — showing your local history only.");}
+ };
+ // Phase B — flush the queued local/AI records whenever the phone is
+ // online. Failed uploads stay queued for the next try.
+ const flushUploadQueue=async()=>{
+  if(typeof navigator==="undefined"||!navigator.onLine)return;
+  const queue=loadUploadQueue();
+  if(!queue.length)return;
+  const remaining:QueuedLocalMatch[]=[];
+  for(const item of queue){
+   try{
+    const {error}=await supabase.rpc("ludo_upload_local_match",{p_player_names:item.players,p_winner_name:item.winner,p_mode:item.mode,p_played_at:item.date,p_device_key:getSyncDeviceKey()});
+    if(error)remaining.push(item);
+   }catch{remaining.push(item);}
+  }
+  saveUploadQueue(remaining);
+ };
  const [dice,setDice]=useState<number|null>(null),[lastDice,setLastDice]=useState<number|null>(null),[choices,setChoices]=useState<number[]>([]),[autoMoveIndex,setAutoMoveIndex]=useState<number|null>(null),[message,setMessage]=useState("Roll the dice to begin.");const [animatedToken,setAnimatedToken]=useState<{playerIndex:number;tokenIndex:number;pos:[number,number]}|null>(null);
  // Phase 1 (A3) — online turn timer: epoch ms when the current turn started
  // (set by the server / stamped into every state sync), plus the countdown
@@ -286,6 +331,19 @@ export default function App(){
      playSound("win");
      setChampion(current.name);setMessage(current.name+" wins the game!");setDice(null);setChoices([]);if(mode==="online")void syncOnlineState({players:result.players,turn,dice:null,lastDice,choices:[],message:current.name+" wins the game!",champion:current.name,started:true});
      setMatchHistory(history=>[{id:Date.now(),date:new Date().toISOString(),mode,players:result.players.map(player=>player.name),winner:current.name,durationSeconds:gameStartedAtRef.current?Math.max(0,Math.round((Date.now()-gameStartedAtRef.current)/1000)):undefined,captures:matchCapturesRef.current,sixes:matchSixesRef.current,progress:result.players.map(player=>playerProgressPercent(player))},...history].slice(0,50));
+     // Phase B — the same win is also recorded on the server. Online
+     // matches are recorded (verified) so every player sees them in the
+     // public history; local/AI matches are queued as short records and
+     // uploaded when the phone is online. Both are best-effort: a failed
+     // record must never break the win screen.
+     if(mode==="online"){
+      void (async()=>{try{await supabase.rpc("ludo_record_online_match",{p_player_names:result.players.map(player=>player.name),p_winner_name:current.name});void refreshServerHistory();}catch{/* This match stays in the local history only. */}})();
+     }else{
+      const queued=loadUploadQueue();
+      queued.push({players:result.players.map(player=>player.name),winner:current.name,mode:mode as "local"|"ai",date:new Date().toISOString()});
+      saveUploadQueue(queued);
+      void flushUploadQueue();
+     }
      return;
     }
     if(rolled===6||result.captured>0||result.finished){
@@ -402,19 +460,36 @@ export default function App(){
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-history",JSON.stringify(matchHistory));}catch{/* History remains available for this session if storage is unavailable. */}},[matchHistory]);
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-theme",theme);}catch{/* Theme remains available for this session if storage is unavailable. */}},[theme]);
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-board-view",boardView);}catch{/* Board view remains available for this session if storage is unavailable. */}},[boardView]);
+ // Phase B — load the server's public history once, and flush any queued
+ // local/AI uploads whenever the phone comes back online.
+ useEffect(()=>{void refreshServerHistory();void flushUploadQueue();const onOnline=()=>void flushUploadQueue();window.addEventListener("online",onOnline);return()=>window.removeEventListener("online",onOnline);},[]);
  // ---- Phase A: history dashboard, filters, detail, rematch, share ----
+ // Phase B: the home history merges the device's local records with the
+ // server's public online records, newest first. An online match finished
+ // on this device exists in both places — the server row (verified) wins
+ // and the local copy is dropped from the display.
+ const displayHistory:DisplayMatch[]=(()=>{
+  const local:DisplayMatch[]=matchHistory.map(match=>({key:"local-"+match.id,id:match.id,date:match.date,mode:match.mode,players:match.players,winner:match.winner,durationSeconds:match.durationSeconds,captures:match.captures,sixes:match.sixes,progress:match.progress,source:"local"}));
+  const server:DisplayMatch[]=serverMatches.map(match=>({key:"srv-"+match.id,id:match.id,date:match.played_at,mode:match.mode,players:match.player_names,winner:match.winner_name,source:"server"}));
+  const merged=[...server];
+  for(const item of local){
+   const dup=item.mode==="online"&&server.some(s=>s.winner===item.winner&&s.players.length===item.players.length&&s.players.every((name,i)=>name===item.players[i])&&Math.abs(new Date(s.date).getTime()-new Date(item.date).getTime())<120000);
+   if(!dup)merged.push(item);
+  }
+  return merged.sort((a,b)=>new Date(b.date).getTime()-new Date(a.date).getTime());
+ })();
  // Win streaks are read oldest-first: a player's streak only survives
  // their own matches, so a loss resets it and a match they sat out
  // leaves it alone.
- const playerStreaks=(()=>{const streaks:Record<string,{current:number;best:number}>={};for(const match of [...matchHistory].reverse()){for(const name of match.players){streaks[name]??={current:0,best:0};if(name===match.winner){streaks[name].current+=1;streaks[name].best=Math.max(streaks[name].best,streaks[name].current);}else{streaks[name].current=0;}}}return streaks;})();
+ const playerStreaks=(()=>{const streaks:Record<string,{current:number;best:number}>={};for(const match of [...displayHistory].reverse()){for(const name of match.players){streaks[name]??={current:0,best:0};if(name===match.winner){streaks[name].current+=1;streaks[name].best=Math.max(streaks[name].best,streaks[name].current);}else{streaks[name].current=0;}}}return streaks;})();
  const bestStreakEntry=Object.entries(playerStreaks).sort((a,b)=>b[1].best-a[1].best||b[1].current-a[1].current)[0];
- const longestMatch=matchHistory.reduce<MatchRecord|null>((best,match)=>match.durationSeconds!==undefined&&(!best||(best.durationSeconds??0)<match.durationSeconds)?match:best,null);
- const mostCapturesMatch=matchHistory.reduce<MatchRecord|null>((best,match)=>match.captures!==undefined&&(!best||(best.captures??0)<match.captures)?match:best,null);
- const historyPlayerNames=Array.from(new Set(matchHistory.flatMap(match=>match.players))).sort();
- const filteredHistory=matchHistory.filter(match=>(historyModeFilter==="all"||match.mode===historyModeFilter)&&(historyPlayerFilter==="all"||match.players.includes(historyPlayerFilter)));
- const matchSummary=(match:MatchRecord)=>{const others=match.players.filter(name=>name!==match.winner);let text=match.winner+" won"+(others.length?" vs "+others.join(", "):"")+" — Ludo ("+modeLabel(match.mode)+")";if(match.durationSeconds!==undefined)text+=", "+formatDuration(match.durationSeconds);if(match.captures!==undefined)text+=", "+match.captures+" capture"+(match.captures===1?"":"s");return text;};
- const shareMatch=async(match:MatchRecord)=>{const text=matchSummary(match);try{if(navigator.share){await navigator.share({text});return;}if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");await navigator.clipboard.writeText(text);setShareError("");setSharedMatchId(match.id);if(shareTimer.current!==undefined)window.clearTimeout(shareTimer.current);shareTimer.current=window.setTimeout(()=>setSharedMatchId(null),2000);}catch(error){if(error instanceof Error&&error.name==="AbortError")return;setSharedMatchId(null);setShareError("Sharing didn't work — copy this: "+text);}};
- const rematch=(match:MatchRecord)=>{
+ const longestMatch=displayHistory.reduce<DisplayMatch|null>((best,match)=>match.durationSeconds!==undefined&&(!best||(best.durationSeconds??0)<match.durationSeconds)?match:best,null);
+ const mostCapturesMatch=displayHistory.reduce<DisplayMatch|null>((best,match)=>match.captures!==undefined&&(!best||(best.captures??0)<match.captures)?match:best,null);
+ const historyPlayerNames=Array.from(new Set(displayHistory.flatMap(match=>match.players))).sort();
+ const filteredHistory=displayHistory.filter(match=>(historyModeFilter==="all"||match.mode===historyModeFilter)&&(historyPlayerFilter==="all"||match.players.includes(historyPlayerFilter)));
+ const matchSummary=(match:DisplayMatch)=>{const others=match.players.filter(name=>name!==match.winner);let text=match.winner+" won"+(others.length?" vs "+others.join(", "):"")+" — Ludo ("+modeLabel(match.mode)+")";if(match.durationSeconds!==undefined)text+=", "+formatDuration(match.durationSeconds);if(match.captures!==undefined)text+=", "+match.captures+" capture"+(match.captures===1?"":"s");return text;};
+ const shareMatch=async(match:DisplayMatch)=>{const text=matchSummary(match);try{if(navigator.share){await navigator.share({text});return;}if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");await navigator.clipboard.writeText(text);setShareError("");setSharedMatchId(match.id);if(shareTimer.current!==undefined)window.clearTimeout(shareTimer.current);shareTimer.current=window.setTimeout(()=>setSharedMatchId(null),2000);}catch(error){if(error instanceof Error&&error.name==="AbortError")return;setSharedMatchId(null);setShareError("Sharing didn't work — copy this: "+text);}};
+ const rematch=(match:DisplayMatch)=>{
   setExpandedMatchId(null);
   if(match.mode==="online"){
    // Online rematch never rejoins the old room: it opens the online
@@ -429,11 +504,14 @@ export default function App(){
   // Local / Vs AI rematch starts immediately with the same players.
   resetGame(match.mode,match.players.length,match.players);
  };
- const playerStats=matchHistory.reduce<Record<string,{played:number;won:number}>>((stats,match)=>{
+ const playerStats=displayHistory.reduce<Record<string,{played:number;won:number}>>((stats,match)=>{
   for(const name of match.players){stats[name]??={played:0,won:0};stats[name].played+=1;if(name===match.winner)stats[name].won+=1;}
   return stats;
  },{});
  const rankedStats=Object.entries(playerStats).sort((a,b)=>b[1].won-a[1].won||b[1].played-a[1].played);
+ // Phase C — the hidden admin route. The panel itself handles the PIN;
+ // this only decides which screen to show.
+ if(typeof window!=="undefined"&&window.location.pathname==="/admin")return <AdminPanel/>;
  return <main className="app-shell" data-theme={theme}>
   <header className="topbar"><div className="brand"><div className="brand-mark">M</div><div><strong>MISHAD'S LUDO</strong><small>THE CLASSIC. YOUR WAY.</small></div></div><div className="header-actions"><button className="rules-header-btn" type="button" onClick={()=>setShowRules(true)} aria-label="How to play Ludo"><span aria-hidden="true">?</span><span>How to play</span></button><button className="sound-header-toggle" type="button" onClick={()=>setSoundEnabled(value=>!value)} aria-label={soundEnabled?"Turn sound off":"Turn sound on"} aria-pressed={soundEnabled} title={soundEnabled?"Sound on":"Sound off"}>{soundEnabled?"🔊":"🔇"}</button><button className="theme-toggle" type="button" onClick={()=>setTheme(value=>value==="light"?"dark":"light")} aria-label={theme==="light"?"Switch to night mode":"Switch to light mode"} aria-pressed={theme==="dark"}><span aria-hidden="true">{theme==="light"?"☾":"☀"}</span><span>{theme==="light"?"Night Mode":"Light Mode"}</span></button><span className="edition">A MISHAD ORIGINAL</span></div></header>
   {mode==="online"&&activeRoomCode&&<div className="room-communication"><RoomChat roomCode={activeRoomCode} playerIndex={onlineIndex}/></div>}
@@ -454,14 +532,15 @@ export default function App(){
     <button className="primary-btn" onClick={()=>resetGame()}>START NEW GAME <span>→</span></button><p className="footnote">Free to play · No account needed · Made by Mishad</p>
     </>}
    </div>
-   {<section className="history-panel"><div className="history-heading"><div><span className="step">YOUR LOCAL RECORD</span><h2>Match History &amp; Statistics</h2></div><div className="history-heading-actions"><span className="history-total">{matchHistory.length} MATCHES</span>{matchHistory.length>0&&<button className="history-clear" type="button" onClick={()=>{setMatchHistory([]);setExpandedMatchId(null);}}>Clear history</button>}</div></div>
-    {matchHistory.length===0?<p className="history-empty">No matches yet — play your first game! Finished games will show up here with the winner, the mode and the date.</p>:<>
-    <div className="history-stats"><div><strong>{matchHistory.length}</strong><span>Matches played</span></div><div><strong>{bestStreakEntry?bestStreakEntry[1].best+" in a row":"—"}</strong><span>Best win streak{bestStreakEntry?" · "+bestStreakEntry[0]:""}</span></div><div><strong>{longestMatch&&longestMatch.durationSeconds!==undefined?formatDuration(longestMatch.durationSeconds):"—"}</strong><span>Longest match{longestMatch?" · "+longestMatch.winner+" won":""}</span></div><div><strong>{mostCapturesMatch&&mostCapturesMatch.captures!==undefined?String(mostCapturesMatch.captures):"—"}</strong><span>Most captures in one match{mostCapturesMatch?" · "+mostCapturesMatch.winner:""}</span></div></div>
+   {<section className="history-panel"><div className="history-heading"><div><span className="step">MATCH HISTORY</span><h2>Match History &amp; Statistics</h2></div><div className="history-heading-actions"><span className="history-total">{displayHistory.length} MATCHES</span>{matchHistory.length>0&&<button className="history-clear" type="button" onClick={()=>{setMatchHistory([]);setExpandedMatchId(null);}}>Clear history</button>}</div></div>
+    {serverHistoryError&&<p className="history-share-error" role="alert">{serverHistoryError}</p>}
+    {displayHistory.length===0?<p className="history-empty">No matches yet — play your first game! Finished games will show up here with the winner, the mode and the date.</p>:<>
+    <div className="history-stats"><div><strong>{displayHistory.length}</strong><span>Matches played</span></div><div><strong>{bestStreakEntry?bestStreakEntry[1].best+" in a row":"—"}</strong><span>Best win streak{bestStreakEntry?" · "+bestStreakEntry[0]:""}</span></div><div><strong>{longestMatch&&longestMatch.durationSeconds!==undefined?formatDuration(longestMatch.durationSeconds):"—"}</strong><span>Longest match{longestMatch?" · "+longestMatch.winner+" won":""}</span></div><div><strong>{mostCapturesMatch&&mostCapturesMatch.captures!==undefined?String(mostCapturesMatch.captures):"—"}</strong><span>Most captures in one match{mostCapturesMatch?" · "+mostCapturesMatch.winner:""}</span></div></div>
     <div className="history-columns"><div className="history-block"><h3>Player Statistics</h3>{rankedStats.map(([name,stat])=><div className="history-player" key={name}><span>{name}</span><small>{stat.won} wins · {stat.played} played · best streak {playerStreaks[name]?.best??0}</small><b>{stat.played?Math.round(stat.won/stat.played*100):0}%</b></div>)}</div>
      <div className="history-block"><h3>Recent Matches</h3>
-      <div className="history-filters"><label><span>MODE</span><select value={historyModeFilter} onChange={e=>setHistoryModeFilter(e.target.value as "all"|Mode)} aria-label="Filter matches by mode"><option value="all">All modes ({matchHistory.length})</option><option value="local">Local ({matchHistory.filter(match=>match.mode==="local").length})</option><option value="ai">Vs AI ({matchHistory.filter(match=>match.mode==="ai").length})</option><option value="online">Online ({matchHistory.filter(match=>match.mode==="online").length})</option></select></label><label><span>PLAYER</span><select value={historyPlayerFilter} onChange={e=>setHistoryPlayerFilter(e.target.value)} aria-label="Filter matches by player"><option value="all">All players</option>{historyPlayerNames.map(name=><option value={name} key={name}>{name}</option>)}</select></label></div>
-      {filteredHistory.length===0?<p className="history-empty">No matches match these filters. Try another mode or player.</p>:<p className="history-filter-count">Showing {filteredHistory.length} of {matchHistory.length} matches · newest first</p>}
-      {filteredHistory.map(match=><div className={"history-match"+(expandedMatchId===match.id?" is-open":"")} key={match.id} role="button" tabIndex={0} aria-expanded={expandedMatchId===match.id} onClick={()=>setExpandedMatchId(value=>value===match.id?null:match.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setExpandedMatchId(value=>value===match.id?null:match.id);}}}><div><b>{match.winner} won</b><small>{new Date(match.date).toLocaleDateString()} · {modeLabel(match.mode)} · {match.players.length} players</small></div><span className="history-expand" aria-hidden="true">›</span>{expandedMatchId===match.id&&<div className="history-detail" onClick={e=>e.stopPropagation()}>
+      <div className="history-filters"><label><span>MODE</span><select value={historyModeFilter} onChange={e=>setHistoryModeFilter(e.target.value as "all"|Mode)} aria-label="Filter matches by mode"><option value="all">All modes ({displayHistory.length})</option><option value="local">Local ({displayHistory.filter(match=>match.mode==="local").length})</option><option value="ai">Vs AI ({displayHistory.filter(match=>match.mode==="ai").length})</option><option value="online">Online ({displayHistory.filter(match=>match.mode==="online").length})</option></select></label><label><span>PLAYER</span><select value={historyPlayerFilter} onChange={e=>setHistoryPlayerFilter(e.target.value)} aria-label="Filter matches by player"><option value="all">All players</option>{historyPlayerNames.map(name=><option value={name} key={name}>{name}</option>)}</select></label></div>
+      {filteredHistory.length===0?<p className="history-empty">No matches match these filters. Try another mode or player.</p>:<p className="history-filter-count">Showing {filteredHistory.length} of {displayHistory.length} matches · newest first</p>}
+      {filteredHistory.map(match=><div className={"history-match"+(expandedMatchId===match.id?" is-open":"")} key={match.key} role="button" tabIndex={0} aria-expanded={expandedMatchId===match.id} onClick={()=>setExpandedMatchId(value=>value===match.id?null:match.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setExpandedMatchId(value=>value===match.id?null:match.id);}}}><div><b>{match.winner} won</b><small>{new Date(match.date).toLocaleDateString()} · {modeLabel(match.mode)} · {match.players.length} players{match.source==="server"?" · Server record":""}</small></div><span className="history-expand" aria-hidden="true">›</span>{expandedMatchId===match.id&&<div className="history-detail" onClick={e=>e.stopPropagation()}>
        <div className="history-detail-row"><span>Date</span><b>{new Date(match.date).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})}</b></div>
        <div className="history-detail-row"><span>Mode</span><b>{modeLabel(match.mode)}</b></div>
        <div className="history-detail-row"><span>Winner</span><b>{match.winner}</b></div>

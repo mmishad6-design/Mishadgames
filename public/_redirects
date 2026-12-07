@@ -1,0 +1,3 @@
+# Single-page app fallback: /admin (and any other client route) serves the
+# app so the admin panel can render instead of a 404.
+/* /index.html 200
