@@ -7,7 +7,9 @@ type Props={
  rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(index:number)=>void;
  animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;onSwitchTo2D:()=>void;
 };
-const faceLayout:Record<number,{top:number;side:number;front:number}>={1:{top:1,side:3,front:1},2:{top:2,side:4,front:2},3:{top:3,side:5,front:3},4:{top:4,side:6,front:4},5:{top:5,side:1,front:5},6:{top:6,side:2,front:6}};
+// Opposite faces of a real die add up to 7 (1↔6, 2↔5, 3↔4): front is the
+// rolled value, top/side match the 2D board so both views agree.
+const faceLayout:Record<number,{top:number;side:number;front:number}>={1:{top:2,side:3,front:1},2:{top:1,side:4,front:2},3:{top:1,side:5,front:3},4:{top:2,side:6,front:4},5:{top:3,side:1,front:5},6:{top:4,side:2,front:6}};
 const darken=(hex:string,factor:number)=>new THREE.Color(hex).multiplyScalar(factor);
 const mat=(color:string,roughness=.72)=>new THREE.MeshStandardMaterial({color,roughness,metalness:.02});
 function addBox(parent:THREE.Group,x:number,y:number,z:number,w:number,h:number,d:number,material:THREE.Material){
