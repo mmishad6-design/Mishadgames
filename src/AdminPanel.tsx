@@ -62,7 +62,6 @@ export default function AdminPanel(){
  const [status,setStatus]=useState<"loading"|"setup"|"login"|"authed">("loading");
  const [pinInput,setPinInput]=useState("");
  const [pinConfirm,setPinConfirm]=useState("");
- const [currentPin,setCurrentPin]=useState("");
  const [pin,setPin]=useState("");
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
