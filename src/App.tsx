@@ -10,10 +10,29 @@ function createPlayers(count:number,mode:Mode,names:string[]):Player[]{
  return colors.map((color,index)=>({color,name:mode==="ai"&&index>0?"Computer":(names[index]?.trim()||"Player "+(index+1)),ai:mode==="ai"&&index>0,tokens:Array.from({length:4},()=>({progress:-1}))}));
 }
 function Board(props:{players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(i:number)=>void;animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;view:"2d"|"3d";onSwitchTo2D:()=>void}){return props.view==="3d"?<ThreeBoard {...props}/>:<TwoDBoard {...props}/>;}
-function OnlinePanel({names,setNames,code,setCode,playerCount,setPlayerCount,activeCode,players,onlineIndex,onlineSeatIndices,onlinePlayers,presenceReady,error,busy,onCreate,onJoin,onStart,onBack}:{names:string[];setNames:(v:string[])=>void;code:string;setCode:(v:string)=>void;playerCount:number;setPlayerCount:(v:number)=>void;activeCode:string|null;players:Player[];onlineIndex:number;onlineSeatIndices:number[];onlinePlayers:number[];presenceReady:boolean;error:string;busy:boolean;onCreate:()=>void;onJoin:()=>void;onStart:()=>void;onBack:()=>void}){
+function OnlinePanel({names,setNames,code,setCode,playerCount,setPlayerCount,activeCode,players,onlineIndex,onlineSeatIndices,onlinePlayers,presenceReady,error,busy,createBusy,joinBusy,onCreate,onJoin,onStart,onBack,onLeave}:{names:string[];setNames:(v:string[])=>void;code:string;setCode:(v:string)=>void;playerCount:number;setPlayerCount:(v:number)=>void;activeCode:string|null;players:Player[];onlineIndex:number;onlineSeatIndices:number[];onlinePlayers:number[];presenceReady:boolean;error:string;busy:boolean;createBusy:boolean;joinBusy:boolean;onCreate:()=>void;onJoin:()=>void;onStart:()=>void;onBack:()=>void;onLeave:()=>void}){
+ const [copied,setCopied]=useState(false),[copyError,setCopyError]=useState("");
+ const copyTimer=useRef<number|undefined>(undefined);
+ useEffect(()=>()=>{if(copyTimer.current!==undefined)window.clearTimeout(copyTimer.current);},[]);
+ // The host is player seat 0. If their presence is gone, a joined player
+ // would otherwise wait on "Waiting for the host…" forever with no clue.
+ const hostDisconnected=!!activeCode&&presenceReady&&!onlinePlayers.includes(0);
+ const copyCode=async()=>{
+  if(!activeCode)return;
+  try{
+   if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");
+   await navigator.clipboard.writeText(activeCode);
+   setCopyError("");setCopied(true);
+   if(copyTimer.current!==undefined)window.clearTimeout(copyTimer.current);
+   copyTimer.current=window.setTimeout(()=>setCopied(false),2000);
+  }catch{
+   setCopied(false);
+   setCopyError("Copy didn't work — your room code is "+activeCode+". Please copy it manually.");
+  }
+ };
  return <div className="online-card"><button className="back-btn online-back" onClick={onBack}>← Game modes</button><span className="step">ONLINE MULTIPLAYER</span><h2>{activeCode?"Your room is ready":"Play with friends online"}</h2>
  {!activeCode?<><label className="field-label">PLAYERS ON THIS DEVICE</label><select className="online-input online-seat-select" value={playerCount} onChange={e=>setPlayerCount(Number(e.target.value))}>{[1,2,3,4].map(number=><option value={number} key={number}>{number} {number===1?"Player":"Players"}</option>)}</select><p className="online-seat-hint">{playerCount===1?"One player will use this phone.":`This phone controls ${playerCount} seats. Enter a name for each player on this phone.`}</p>{Array.from({length:playerCount},(_,i)=><label className="name-field online-name-field" key={i}><span>PLAYER {i+1} NAME</span><input className="online-input" value={names[i]||""} maxLength={20} onChange={e=>setNames(names.map((v,j)=>j===i?e.target.value:v))} placeholder={"Enter player "+(i+1)+" name"}/></label>)}</>:<><label className="field-label">YOUR PLAYER NAME</label><input className="online-input" value={names[0]||""} maxLength={20} onChange={e=>setNames([e.target.value,...names.slice(1)])} placeholder="Enter your name"/></>}
- {!activeCode?<><div className="online-actions"><button className="primary-btn" disabled={busy||names.slice(0,playerCount).some(n=>!n.trim())} onClick={onCreate}>{busy?"CREATING…":"CREATE ROOM"}</button><div className="online-join"><label className="field-label">JOIN WITH ROOM CODE</label><input className="online-input room-code-input" value={code} maxLength={6} inputMode="numeric" onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))} placeholder="6-digit code"/><button className="secondary-btn" disabled={busy||names.slice(0,playerCount).some(n=>!n.trim())||code.length!==6} onClick={onJoin}>JOIN ROOM →</button></div></div></>:<><div className="room-code-display"><span>ROOM CODE</span><strong>{activeCode}</strong><button className="secondary-btn" onClick={()=>void navigator.clipboard?.writeText(activeCode)}>COPY CODE</button></div><div className="room-player-list"><b>PLAYERS IN ROOM</b>{players.map((p,i)=><div className="room-player" key={p.color}><i style={{background:PALETTE[p.color]}}/>{p.name}{onlineSeatIndices.includes(i)?" (This device)":""}{i===0?" · Host":""}<small className={"presence-status "+(onlinePlayers.includes(i)?"is-online":"is-offline")}>{presenceReady?(onlinePlayers.includes(i)?"Connected":"Disconnected"):"Checking…"}</small></div>)}</div>{onlineIndex===0?<button className="primary-btn" disabled={players.length<2||busy} onClick={onStart}>{players.length<2?"WAITING FOR PLAYER…":"START ONLINE GAME →"}</button>:<p className="online-waiting">Waiting for the host to start the game…</p>}</>}
+ {!activeCode?<><div className="online-actions"><button className="primary-btn" disabled={createBusy||joinBusy||names.slice(0,playerCount).some(n=>!n.trim())} onClick={onCreate}>{createBusy?"CREATING…":"CREATE ROOM"}</button><div className="online-join"><label className="field-label">JOIN WITH ROOM CODE</label><input className="online-input room-code-input" value={code} maxLength={6} inputMode="numeric" onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))} placeholder="6-digit code"/><button className="secondary-btn" disabled={createBusy||joinBusy||names.slice(0,playerCount).some(n=>!n.trim())||code.length!==6} onClick={onJoin}>{joinBusy?"JOINING…":"JOIN ROOM →"}</button></div></div></>:<><div className="room-code-display"><span>ROOM CODE</span><strong>{activeCode}</strong><button className="secondary-btn" type="button" onClick={()=>void copyCode()}>{copied?"Copied! ✓":"COPY CODE"}</button></div>{copyError&&<p className="online-error" role="alert">{copyError}</p>}<div className="room-player-list"><b>PLAYERS IN ROOM</b>{players.map((p,i)=><div className="room-player" key={p.color}><i style={{background:PALETTE[p.color]}}/>{p.name}{onlineSeatIndices.includes(i)?" (This device)":""}{i===0?" · Host":""}<small className={"presence-status "+(onlinePlayers.includes(i)?"is-online":"is-offline")}>{presenceReady?(onlinePlayers.includes(i)?"Connected":"Disconnected"):"Checking…"}</small></div>)}</div>{onlineIndex===0?<button className="primary-btn" disabled={players.length<2||busy} onClick={onStart}>{players.length<2?"WAITING FOR PLAYER…":"START ONLINE GAME →"}</button>:(hostDisconnected?<p className="online-warning" role="alert">The host disconnected — the game can't start. You can leave and join another room.</p>:<p className="online-waiting">Waiting for the host to start the game…</p>)}<button className="secondary-btn leave-room-btn" type="button" onClick={onLeave}>🚪 Leave room</button></>}
  {error&&<p className="online-error" role="alert">{error}</p>}<p className="footnote">4 player seats per room. Choose how many this device controls, then share the 6-digit room code.</p></div>;
 }
 
@@ -64,7 +83,7 @@ function getSavedOnlineSession():{roomCode:string;playerIndex:number;playerIndic
 
 export default function App(){
  const [mode,setMode]=useState<Mode>(()=>getSavedOnlineSession()?"online":"local"),[count,setCount]=useState(2),[players,setPlayers]=useState<Player[]>([]),[turn,setTurn]=useState(0);
- const [onlineName,setOnlineName]=useState(()=>getSavedOnlineSession()?.name||""),[onlinePlayerNames,setOnlinePlayerNames]=useState<string[]>(()=>[getSavedOnlineSession()?.name||"","Player 2","Player 3","Player 4"]),[joinCode,setJoinCode]=useState(""),[activeRoomCode,setActiveRoomCode]=useState<string|null>(()=>getSavedOnlineSession()?.roomCode||null),[onlineIndex,setOnlineIndex]=useState(()=>getSavedOnlineSession()?.playerIndex||0),[onlineSeatIndices,setOnlineSeatIndices]=useState<number[]>(()=>getSavedOnlineSession()?.playerIndices||[getSavedOnlineSession()?.playerIndex??0]),[onlinePlayerCount,setOnlinePlayerCount]=useState(1),[onlineError,setOnlineError]=useState(""),[onlineBusy,setOnlineBusy]=useState(false),[reconnectKey,setReconnectKey]=useState(0);const [onlinePlayers,setOnlinePlayers]=useState<number[]>([]),[presenceReady,setPresenceReady]=useState(false),[resetRequest,setResetRequest]=useState<any>(null);const roomChannelRef=useRef<any>(null);
+ const [onlineName,setOnlineName]=useState(()=>getSavedOnlineSession()?.name||""),[onlinePlayerNames,setOnlinePlayerNames]=useState<string[]>(()=>[getSavedOnlineSession()?.name||"","Player 2","Player 3","Player 4"]),[joinCode,setJoinCode]=useState(""),[activeRoomCode,setActiveRoomCode]=useState<string|null>(()=>getSavedOnlineSession()?.roomCode||null),[onlineIndex,setOnlineIndex]=useState(()=>getSavedOnlineSession()?.playerIndex||0),[onlineSeatIndices,setOnlineSeatIndices]=useState<number[]>(()=>getSavedOnlineSession()?.playerIndices||[getSavedOnlineSession()?.playerIndex??0]),[onlinePlayerCount,setOnlinePlayerCount]=useState(1),[onlineError,setOnlineError]=useState(""),[onlineNotice,setOnlineNotice]=useState(""),[onlineBusy,setOnlineBusy]=useState(false),[creatingRoom,setCreatingRoom]=useState(false),[joiningRoom,setJoiningRoom]=useState(false),[reconnectKey,setReconnectKey]=useState(0);const [onlinePlayers,setOnlinePlayers]=useState<number[]>([]),[presenceReady,setPresenceReady]=useState(false),[resetRequest,setResetRequest]=useState<any>(null);const roomChannelRef=useRef<any>(null);
  const [theme,setTheme]=useState<"light"|"dark">(()=>{try{return localStorage.getItem("mishads-ludo-theme")==="dark"?"dark":"light";}catch{return "light";}});
  const [boardView,setBoardView]=useState<"2d"|"3d">(()=>{try{return localStorage.getItem("mishads-ludo-board-view")==="2d"?"2d":"3d";}catch{return "3d";}});
  const [playerNames,setPlayerNames]=useState(["Player 1","Player 2","Player 3","Player 4"]);
@@ -72,6 +91,12 @@ export default function App(){
   try{return JSON.parse(localStorage.getItem("mishads-ludo-history")||"[]") as MatchRecord[];}catch{return [];}
  });
  const [dice,setDice]=useState<number|null>(null),[lastDice,setLastDice]=useState<number|null>(null),[choices,setChoices]=useState<number[]>([]),[autoMoveIndex,setAutoMoveIndex]=useState<number|null>(null),[message,setMessage]=useState("Roll the dice to begin.");const [animatedToken,setAnimatedToken]=useState<{playerIndex:number;tokenIndex:number;pos:[number,number]}|null>(null);
+ // Phase 1 (A3) — online turn timer: epoch ms when the current turn started
+ // (set by the server / stamped into every state sync), plus the countdown
+ // shown in the turn banner. turnStartedAtRef mirrors the state so the
+ // sync helper can read the current value without a stale closure.
+ const [turnStartedAt,setTurnStartedAt]=useState<number|null>(null),[turnSecondsLeft,setTurnSecondsLeft]=useState<number|null>(null);
+ const turnStartedAtRef=useRef<number|null>(null),turnFallbackRef=useRef<{turn:number;at:number}|null>(null),lastSkipRef=useRef<{key:string;at:number}|null>(null);
  const [started,setStarted]=useState(false),[champion,setChampion]=useState<string|null>(null),[busy,setBusy]=useState(false),[passPending,setPassPending]=useState(false),[soundEnabled,setSoundEnabled]=useState(true);const [showRules,setShowRules]=useState(false);
  const rollTimer=useRef<number|undefined>(undefined),passTimer=useRef<number|undefined>(undefined),aiTimer=useRef<number|undefined>(undefined),tokenMoveTimer=useRef<number|undefined>(undefined);
  const audioContext=useRef<AudioContext|null>(null);
@@ -94,13 +119,16 @@ export default function App(){
   }catch{/* Audio is optional; gameplay must never depend on it. */}
  };
  const current=players[turn];
- const applyOnlineState=(state:any)=>{if(!state)return;const nextPlayers=state.players||[];const nextTurn=Number(state.turn||0);const nextDice=state.dice??null;setPlayers(nextPlayers);setTurn(nextTurn);setDice(nextDice);setLastDice(state.lastDice??nextDice??null);setChoices(state.choices?.length?state.choices:(nextDice!==null&&nextPlayers[nextTurn]?legalTokens(nextPlayers[nextTurn],Number(nextDice),nextPlayers):[]));setMessage(state.message||"Online match");setChampion(state.champion??null);setStarted(!!state.started);setResetRequest(state.resetRequest??null);setBusy(false);setPassPending(false);};
- const syncOnlineState=async(state:any)=>{if(mode!=="online"||!activeRoomCode)return;const {error}=await supabase.rpc("ludo_update_state",{p_code:activeRoomCode,p_token:getOnlineToken(),p_state:state});if(error){setOnlineError(error.message);return;}applyOnlineState(state);};
- const createOnlineRoom=async()=>{setOnlineBusy(true);setOnlineError("");try{const {data,error}=await supabase.rpc("ludo_create_room",{p_name:onlinePlayerNames[0].trim(),p_player_names:onlinePlayerNames.slice(0,onlinePlayerCount).map(n=>n.trim()),p_token:getOnlineToken(),p_player_count:onlinePlayerCount});if(error)throw error;const row=Array.isArray(data)?data[0]:data;const seats=Array.from({length:onlinePlayerCount},(_,i)=>i);setActiveRoomCode(row.room_code);setOnlineIndex(0);setOnlineSeatIndices(seats);localStorage.setItem("mishads-ludo-online-session",JSON.stringify({roomCode:row.room_code,playerIndex:0,playerIndices:seats,name:onlineName.trim()}));applyOnlineState(row.room_state);}catch(e){setOnlineError(e instanceof Error?e.message:"Could not create room");}finally{setOnlineBusy(false);}};
- const joinOnlineRoom=async()=>{setOnlineBusy(true);setOnlineError("");try{const {data,error}=await supabase.rpc("ludo_join_room",{p_code:joinCode,p_name:onlinePlayerNames[0].trim(),p_player_names:onlinePlayerNames.slice(0,onlinePlayerCount).map(n=>n.trim()),p_token:getOnlineToken(),p_player_count:onlinePlayerCount});if(error)throw error;const row=Array.isArray(data)?data[0]:data;const {data:seatData,error:seatError}=await supabase.rpc("ludo_get_my_seats",{p_code:row.room_code,p_token:getOnlineToken()});if(seatError)throw seatError;const seats=(seatData||[row.your_index]) as number[];setActiveRoomCode(row.room_code);setOnlineIndex(row.your_index);setOnlineSeatIndices(seats);localStorage.setItem("mishads-ludo-online-session",JSON.stringify({roomCode:row.room_code,playerIndex:row.your_index,playerIndices:seats,name:onlineName.trim()}));applyOnlineState(row.room_state);}catch(e){setOnlineError(e instanceof Error?e.message:"Could not join room");}finally{setOnlineBusy(false);}};
+ // If seat 0 (the host) has left, any remaining player may request a reset
+ // or a replay — otherwise the game could never be reset again.
+ const hostDeparted=mode==="online"&&players[0]?.departed===true;
+ const applyOnlineState=(state:any)=>{if(!state)return;const nextPlayers=state.players||[];const nextTurn=Number(state.turn||0);const nextDice=state.dice??null;const nextTurnStartedAt=typeof state.turnStartedAt==="number"?state.turnStartedAt:null;turnStartedAtRef.current=nextTurnStartedAt;setTurnStartedAt(nextTurnStartedAt);setPlayers(nextPlayers);setTurn(nextTurn);setDice(nextDice);setLastDice(state.lastDice??nextDice??null);setChoices(state.choices?.length?state.choices:(nextDice!==null&&nextPlayers[nextTurn]?legalTokens(nextPlayers[nextTurn],Number(nextDice),nextPlayers):[]));setMessage(state.message||"Online match");setChampion(state.champion??null);setStarted(!!state.started);setResetRequest(state.resetRequest??null);setBusy(false);setPassPending(false);};
+ const syncOnlineState=async(state:any)=>{if(mode!=="online"||!activeRoomCode)return;const stamped={...state,turnStartedAt:state.turn!==turn?Date.now():(turnStartedAtRef.current??Date.now())};turnStartedAtRef.current=stamped.turnStartedAt;const {error}=await supabase.rpc("ludo_update_state",{p_code:activeRoomCode,p_token:getOnlineToken(),p_state:stamped});if(error){setOnlineError(error.message);return;}applyOnlineState(stamped);};
+ const createOnlineRoom=async()=>{setCreatingRoom(true);setOnlineError("");setOnlineNotice("");try{const {data,error}=await supabase.rpc("ludo_create_room",{p_name:onlinePlayerNames[0].trim(),p_player_names:onlinePlayerNames.slice(0,onlinePlayerCount).map(n=>n.trim()),p_token:getOnlineToken(),p_player_count:onlinePlayerCount});if(error)throw error;const row=Array.isArray(data)?data[0]:data;const seats=Array.from({length:onlinePlayerCount},(_,i)=>i);setActiveRoomCode(row.room_code);setOnlineIndex(0);setOnlineSeatIndices(seats);localStorage.setItem("mishads-ludo-online-session",JSON.stringify({roomCode:row.room_code,playerIndex:0,playerIndices:seats,name:onlineName.trim()}));applyOnlineState(row.room_state);}catch(e){setOnlineError(e instanceof Error?e.message:"Could not create room");}finally{setCreatingRoom(false);}};
+ const joinOnlineRoom=async()=>{setJoiningRoom(true);setOnlineError("");setOnlineNotice("");try{const {data,error}=await supabase.rpc("ludo_join_room",{p_code:joinCode,p_name:onlinePlayerNames[0].trim(),p_player_names:onlinePlayerNames.slice(0,onlinePlayerCount).map(n=>n.trim()),p_token:getOnlineToken(),p_player_count:onlinePlayerCount});if(error)throw error;const row=Array.isArray(data)?data[0]:data;const {data:seatData,error:seatError}=await supabase.rpc("ludo_get_my_seats",{p_code:row.room_code,p_token:getOnlineToken()});if(seatError)throw seatError;const seats=(seatData||[row.your_index]) as number[];setActiveRoomCode(row.room_code);setOnlineIndex(row.your_index);setOnlineSeatIndices(seats);localStorage.setItem("mishads-ludo-online-session",JSON.stringify({roomCode:row.room_code,playerIndex:row.your_index,playerIndices:seats,name:onlineName.trim()}));applyOnlineState(row.room_state);}catch(e){setOnlineError(e instanceof Error?e.message:"Could not join room");}finally{setJoiningRoom(false);}};
  const startOnlineRoom=async()=>{if(!activeRoomCode)return;setOnlineBusy(true);setOnlineError("");const {data,error}=await supabase.rpc("ludo_start_room",{p_code:activeRoomCode,p_token:getOnlineToken()});if(error)setOnlineError(error.message);else applyOnlineState(data);setOnlineBusy(false);};
  const requestOnlineReset=async()=>{
-  if(!activeRoomCode||onlineIndex!==0||resetRequest?.status==="pending"||onlineBusy)return;
+  if(!activeRoomCode||(onlineIndex!==0&&!hostDeparted)||resetRequest?.status==="pending"||onlineBusy)return;
   setOnlineBusy(true);setOnlineError("");
   const {data,error}=await supabase.rpc("ludo_request_reset",{p_code:activeRoomCode,p_token:getOnlineToken()});
   if(error)setOnlineError(error.message);else applyOnlineState(data);
@@ -119,21 +147,34 @@ export default function App(){
   const timer=window.setTimeout(()=>setResetRequest((current:any)=>current?.id===resetRequest.id?{...current,status:"expired"}:current),delay);
   return()=>window.clearTimeout(timer);
  },[resetRequest?.id,resetRequest?.status]);
+ useEffect(()=>{if(!onlineNotice)return;const timer=window.setTimeout(()=>setOnlineNotice(""),6000);return()=>window.clearTimeout(timer);},[onlineNotice]);
 
 
   const clearTimers=()=>{if(rollTimer.current!==undefined)window.clearTimeout(rollTimer.current);if(passTimer.current!==undefined)window.clearTimeout(passTimer.current);if(aiTimer.current!==undefined)window.clearTimeout(aiTimer.current);if(tokenMoveTimer.current!==undefined)window.clearTimeout(tokenMoveTimer.current);setAnimatedToken(null);};
  const resetGame=()=>{clearTimers();setAutoMoveIndex(null);setPlayers(createPlayers(count,mode,playerNames));setTurn(0);setDice(null);setLastDice(null);setChoices([]);setMessage("Roll the dice to begin.");setChampion(null);setBusy(false);setPassPending(false);setStarted(true);};
- const exitOnlineRoom=async()=>{
-  if(activeRoomCode&&roomChannelRef.current){
-   const channel=roomChannelRef.current;
+ const exitOnlineRoom=()=>{
+  // Leave immediately: go back to the setup screen FIRST, then tell the
+  // server and clean up the channel in the background. Waiting for the
+  // leave RPC and the presence untrack before navigating left the player
+  // staring at a "Disconnected" lobby for ~10s. Whether anyone else is
+  // still in the room is read before navigating, so the chat is only
+  // cleared when this device was the last one there.
+  const code=activeRoomCode;
+  const channel=roomChannelRef.current;
+  const othersPresent=channel?Object.values(channel.presenceState() as Record<string,unknown[]>).flat().length>1:false;
+  setMode("local");setActiveRoomCode(null);setStarted(false);setBusy(false);
+  localStorage.removeItem("mishads-ludo-online-session");setOnlineError("");
+  if(!code)return;
+  setOnlineNotice("You left the room.");
+  void (async()=>{
+   try{await supabase.rpc("ludo_leave_room",{p_code:code,p_token:getOnlineToken()});}catch{/* Leaving locally still proceeds; the server cleans up on timeout. */}
+   if(!channel)return;
    try{
     await channel.untrack();
     await new Promise(resolve=>window.setTimeout(resolve,250));
-    const remaining=Object.values(channel.presenceState() as Record<string,unknown[]>).flat().length;
-    if(remaining===0)await supabase.rpc("ludo_chat_clear",{p_code:activeRoomCode,p_token:getOnlineToken()});
+    if(!othersPresent)await supabase.rpc("ludo_chat_clear",{p_code:code,p_token:getOnlineToken()});
    }catch{/* Chat cleanup is best-effort if the connection is already gone. */}
-  }
-  setMode("local");setActiveRoomCode(null);localStorage.removeItem("mishads-ludo-online-session");setOnlineError("");
+  })();
  };
  const backToSetup=()=>{clearTimers();setAutoMoveIndex(null);if(mode==="online")void exitOnlineRoom();setStarted(false);setBusy(false);setPassPending(false);setDice(null);setChoices([]);};
  const nextTurn=(nextPlayers:Player[]=players)=>{clearTimers();setAutoMoveIndex(null);const next=(turn+1)%nextPlayers.length;if(mode==="online"){void syncOnlineState({players:nextPlayers,turn:next,dice:null,lastDice,choices:[],message:"Next player’s turn.",champion:null,started:true});}else{setPlayers(nextPlayers);setTurn(next);setDice(null);setChoices([]);setBusy(false);setPassPending(false);}};
@@ -209,6 +250,44 @@ export default function App(){
   },850);
   return()=>{if(aiTimer.current!==undefined)window.clearTimeout(aiTimer.current)};
  },[started,current?.ai,turn,dice,choices,busy,champion,passPending,players]);
+ // Online turn timer (Phase 1 / A3): 45 seconds per turn. When the time runs
+ // out, my own turn rolls the dice or auto-moves with the AI pick; anyone
+ // else's idle turn is skipped on the server (ludo_skip_turn) so a missing
+ // player can never stall the game. Rooms created before turnStartedAt
+ // existed fall back to a local 45s window per turn (the server also treats
+ // a missing turnStartedAt as timed out).
+ useEffect(()=>{
+  if(mode!=="online"||!started||champion||!activeRoomCode||!players.length)return;
+  const tick=()=>{
+   let startedAt=turnStartedAt;
+   if(startedAt===null){
+    if(turnFallbackRef.current?.turn!==turn)turnFallbackRef.current={turn,at:Date.now()};
+    startedAt=turnFallbackRef.current.at;
+   }
+   const left=Math.max(0,Math.ceil(45-(Date.now()-startedAt)/1000));
+   setTurnSecondsLeft(left);
+   if(left>0)return;
+   if(onlineSeatIndices.includes(turn)){
+    if(dice===null){if(!busy)void rollDice();}
+    else if(choices.length){const pick=chooseAiToken(players,turn,dice,choices);if(pick>=0)setAutoMoveIndex(pick);}
+    return;
+   }
+   const key=turn+":"+(turnStartedAt??0);
+   const last=lastSkipRef.current;
+   if(last&&last.key===key&&Date.now()-last.at<10000)return;
+   lastSkipRef.current={key,at:Date.now()};
+   void (async()=>{
+    const {error}=await supabase.rpc("ludo_skip_turn",{p_code:activeRoomCode,p_token:getOnlineToken()});
+    if(error)return; // server says the turn has not timed out (clock skew) — retry on a later tick
+    const {data}=await supabase.rpc("ludo_get_room",{p_code:activeRoomCode,p_token:getOnlineToken()});
+    const row=Array.isArray(data)?data[0]:data;
+    if(row?.room_state)applyOnlineState(row.room_state);
+   })();
+  };
+  tick();
+  const id=window.setInterval(tick,1000);
+  return()=>window.clearInterval(id);
+ },[mode,started,champion,activeRoomCode,turn,turnStartedAt,dice,choices,busy,players,onlineSeatIndices]);
  useEffect(()=>()=>clearTimers(),[]);
  useEffect(()=>{
   if(!activeRoomCode||mode!=="online")return;
@@ -273,8 +352,9 @@ export default function App(){
   {!started?<section className="setup-wrap">
    <div className="hero"><span className="eyebrow">A timeless game, made for good company</span><h1>Gather around.<br/><em>Let’s play.</em></h1><p>Bring everyone together for a classic game of Ludo.</p></div>
    
+   {onlineNotice&&<p className="online-notice" role="status">{onlineNotice}</p>}
    <div className="setup-card"><span className="step">01 / GAME SETUP</span><h2>Choose how you want to play</h2>
-    {mode==="online"?<OnlinePanel names={onlinePlayerNames} setNames={values=>{setOnlinePlayerNames(values);setOnlineName(values[0]||"");}} code={joinCode} setCode={setJoinCode} playerCount={onlinePlayerCount} setPlayerCount={setOnlinePlayerCount} activeCode={activeRoomCode} players={players} onlineIndex={onlineIndex} onlineSeatIndices={onlineSeatIndices} onlinePlayers={onlinePlayers} presenceReady={presenceReady} error={onlineError} busy={onlineBusy} onCreate={createOnlineRoom} onJoin={joinOnlineRoom} onStart={startOnlineRoom} onBack={()=>void exitOnlineRoom()}/>:<>
+    {mode==="online"?<OnlinePanel names={onlinePlayerNames} setNames={values=>{setOnlinePlayerNames(values);setOnlineName(values[0]||"");}} code={joinCode} setCode={setJoinCode} playerCount={onlinePlayerCount} setPlayerCount={setOnlinePlayerCount} activeCode={activeRoomCode} players={players} onlineIndex={onlineIndex} onlineSeatIndices={onlineSeatIndices} onlinePlayers={onlinePlayers} presenceReady={presenceReady} error={onlineError} busy={onlineBusy} createBusy={creatingRoom} joinBusy={joiningRoom} onCreate={createOnlineRoom} onJoin={joinOnlineRoom} onStart={startOnlineRoom} onBack={()=>void exitOnlineRoom()} onLeave={()=>void exitOnlineRoom()}/>:<>
     <div className="mode-grid">
      <button className={"mode-card "+(mode==="local"?"selected":"")} onClick={()=>setMode("local")}><span className="mode-icon">♟</span><span><b>Local Player</b><small>Pass one device between players</small></span></button>
      <button className={"mode-card "+(mode==="ai"?"selected":"")} onClick={()=>setMode("ai")}><span className="mode-icon">✦</span><span><b>AI Player</b><small>Play against computer opponents</small></span></button>
@@ -292,7 +372,7 @@ export default function App(){
    </section>}
 
   </section>:<section className="play-wrap">
-   {champion&&<div className="winner-celebration" role="status" aria-live="assertive"><div className="winner-confetti" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{"--piece":i} as React.CSSProperties}/>)}</div><div className="winner-content"><span className="winner-kicker">GAME COMPLETE</span><strong>{champion} wins!</strong><p>Well played. Ready for another round?</p><button className="winner-replay" onClick={mode==="online"?()=>void requestOnlineReset():resetGame} disabled={mode==="online"&&(onlineIndex!==0||onlineBusy||resetRequest?.status==="pending")}>{mode==="online"?"REQUEST REPLAY":"PLAY AGAIN"} <span>↻</span></button></div></div>}
+   {champion&&<div className="winner-celebration" role="status" aria-live="assertive"><div className="winner-confetti" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{"--piece":i} as React.CSSProperties}/>)}</div><div className="winner-content"><span className="winner-kicker">GAME COMPLETE</span><strong>{champion} wins!</strong><p>Well played. Ready for another round?</p><button className="winner-replay" onClick={mode==="online"?()=>void requestOnlineReset():resetGame} disabled={mode==="online"&&((onlineIndex!==0&&!hostDeparted)||onlineBusy||resetRequest?.status==="pending")}>{mode==="online"?"REQUEST REPLAY":"PLAY AGAIN"} <span>↻</span></button></div></div>}
    {mode==="online"&&resetRequest&&<div className="reset-request" role="status">
     {resetRequest.status==="pending"?<>
      <b>Host requested a game reset</b>
@@ -300,11 +380,11 @@ export default function App(){
      {onlineIndex!==0&&<div className="reset-actions"><button type="button" disabled={onlineBusy||Date.now()>Number(resetRequest.expiresAt)} onClick={()=>void respondOnlineReset(true)}>ACCEPT RESET</button><button type="button" disabled={onlineBusy||Date.now()>Number(resetRequest.expiresAt)} onClick={()=>void respondOnlineReset(false)}>DECLINE</button></div>}
     </>:resetRequest.status==="declined"?<p>A player declined the reset. The game was not reset.</p>:resetRequest.status==="expired"?<p>Reset request expired. The game was not reset.</p>:resetRequest.status==="approved"?<p>Everyone approved. The game has been reset.</p>:null}
    </div>}
-   <div className="game-heading"><button className="back-btn" onClick={backToSetup}>← Setup</button><div className="game-heading-actions"><div className="board-view-switch" role="group" aria-label="Board view"><button type="button" className={boardView==="2d"?"selected":""} aria-pressed={boardView==="2d"} onClick={()=>setBoardView("2d")}>2D</button><button type="button" className={boardView==="3d"?"selected":""} aria-pressed={boardView==="3d"} onClick={()=>setBoardView("3d")}>3D</button></div>{mode==="online"?(onlineIndex===0?<button className="back-btn" onClick={()=>void requestOnlineReset()} disabled={onlineBusy||resetRequest?.status==="pending"}>↻ Request Reset</button>:null):<button className="back-btn" onClick={resetGame}>↻ Restart</button>}</div></div>
+   <div className="game-heading"><button className="back-btn" onClick={backToSetup}>← Setup</button><div className="game-heading-actions"><div className="board-view-switch" role="group" aria-label="Board view"><button type="button" className={boardView==="2d"?"selected":""} aria-pressed={boardView==="2d"} onClick={()=>setBoardView("2d")}>2D</button><button type="button" className={boardView==="3d"?"selected":""} aria-pressed={boardView==="3d"} onClick={()=>setBoardView("3d")}>3D</button></div>{mode==="online"?<><button className="back-btn" onClick={backToSetup} disabled={onlineBusy}>🚪 Leave</button>{(onlineIndex===0||hostDeparted)&&<button className="back-btn" onClick={()=>void requestOnlineReset()} disabled={onlineBusy||resetRequest?.status==="pending"}>↻ Request Reset</button>}</>:<button className="back-btn" onClick={resetGame}>↻ Restart</button>}</div></div>
    <div className="game-status">
-    <div className="turn-banner"><i className="turn-dot" style={{background:current?PALETTE[current.color]:"#8a9187"}} aria-hidden="true"/><div><span className="turn-label">{champion?"GAME OVER":"CURRENT TURN"}</span><strong>{champion?champion+" wins the game!":current?current.name+"’s turn":"Your turn"}</strong></div>{(dice??lastDice)!==null&&<span className="turn-dice">🎲 {dice??lastDice}</span>}</div>
+    <div className="turn-banner"><i className="turn-dot" style={{background:current?PALETTE[current.color]:"#8a9187"}} aria-hidden="true"/><div><span className="turn-label">{champion?"GAME OVER":"CURRENT TURN"}</span><strong>{champion?champion+" wins the game!":current?current.name+"’s turn":"Your turn"}</strong></div>{(dice??lastDice)!==null&&<span className="turn-dice">🎲 {dice??lastDice}</span>}{mode==="online"&&started&&!champion&&turnSecondsLeft!==null&&<span className={"turn-timer"+(turnSecondsLeft<=10?" is-low":"")} title="Time left for this turn">⏱ {turnSecondsLeft}s</span>}</div>
     <p className="game-message" role="status" aria-live="polite">{message}</p>
-    <div className="score-list">{players.map((player,index)=><div className={"score-row"+(index===turn&&!champion?" is-turn":"")} key={player.color}><i style={{background:PALETTE[player.color]}} aria-hidden="true"/><span>{player.name}</span><span className="score-dots">{player.tokens.map((token,tokenIndex)=><b key={tokenIndex} className={token.progress===56?"done":""}>●</b>)}</span><small>{player.tokens.filter(token=>token.progress===56).length}/4 home</small></div>)}</div>
+    <div className="score-list">{players.map((player,index)=><div className={"score-row"+(index===turn&&!champion?" is-turn":"")+(player.departed?" is-left":"")} key={player.color}><i style={{background:PALETTE[player.color]}} aria-hidden="true"/><span>{player.name}</span>{player.departed&&<small className="score-left">left</small>}<span className="score-dots">{player.tokens.map((token,tokenIndex)=><b key={tokenIndex} className={token.progress===56?"done":""}>●</b>)}</span><small>{player.tokens.filter(token=>token.progress===56).length}/4 home</small></div>)}</div>
    </div>
    <div className="game-layout"><div className="board-frame"><Board view={boardView} players={players} turn={turn} choices={mode==="online"&&(!onlineSeatIndices.includes(turn)||resetRequest?.status==="pending")?[]:choices} dice={dice} lastDice={lastDice} rolling={busy} canRoll={started&&dice===null&&!busy&&!champion&&!passPending&&!current?.ai&&resetRequest?.status!=="pending"&&(mode!=="online"||onlineSeatIndices.includes(turn))} onRoll={()=>void rollDice()} onMove={moveSelected} animatedToken={animatedToken} onSwitchTo2D={()=>setBoardView("2d")}/></div>
     

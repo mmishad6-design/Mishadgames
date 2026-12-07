@@ -7,7 +7,16 @@ type Props={
  rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(index:number)=>void;
  animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;onSwitchTo2D:()=>void;
 };
-const faceLayout:Record<number,{top:number;side:number;front:number}>={1:{top:1,side:3,front:1},2:{top:2,side:4,front:2},3:{top:3,side:5,front:3},4:{top:4,side:6,front:4},5:{top:5,side:1,front:5},6:{top:6,side:2,front:6}};
+// One real die, modelled once: opposite faces add up to 7 (1↔6, 2↔5, 3↔4)
+// and the 1-2-3 corner is right-handed (with 1 on top and 2 facing you,
+// 3 is on the right). The cube is built with these fixed faces and then
+// rotated so the rolled value ends up on TOP — the side faces are never
+// picked per value, so they can never repeat or disagree.
+type DieFace="py"|"ny"|"pz"|"nz"|"px"|"nx";
+const DIE_FACE_VALUE:Record<DieFace,number>={py:1,ny:6,pz:2,nz:5,px:3,nx:4};
+// Euler rotation (three.js XYZ order) that brings each value to the top:
+// 1 is already on top, 2/5 tip around X, 3/4 roll around Z, 6 flips over.
+const TOP_ROTATION:Record<number,[number,number,number]>={1:[0,0,0],2:[-Math.PI/2,0,0],3:[0,0,Math.PI/2],4:[0,0,-Math.PI/2],5:[Math.PI/2,0,0],6:[Math.PI,0,0]};
 const darken=(hex:string,factor:number)=>new THREE.Color(hex).multiplyScalar(factor);
 const mat=(color:string,roughness=.72)=>new THREE.MeshStandardMaterial({color,roughness,metalness:.02});
 function addBox(parent:THREE.Group,x:number,y:number,z:number,w:number,h:number,d:number,material:THREE.Material){
@@ -88,20 +97,28 @@ function makeToken(parent:THREE.Group,color:string,index:number,x:number,z:numbe
  token.traverse(object=>{if((object as THREE.Mesh).isMesh)object.userData={kind:"token",index,onClick};});
  parent.add(token);return token;
 }
-function makePips(parent:THREE.Group,face:number,axis:"top"|"front"|"side"){
- const spots:Record<number,[number,number][]>={
+// Pips for every face of the fixed die, in the cube's own coordinates, so
+// rotating the cube rotates the pips with it and every face stays correct.
+function makeDiePips(parent:THREE.Group){
+ const spots:Record<number,[number,number][]> ={
   1:[[0,0]],2:[[-.17,-.17],[.17,.17]],3:[[-.17,-.17],[0,0],[.17,.17]],
   4:[[-.17,-.17],[.17,-.17],[-.17,.17],[.17,.17]],
   5:[[-.17,-.17],[.17,-.17],[0,0],[-.17,.17],[.17,.17]],
   6:[[-.17,-.2],[.17,-.2],[-.17,0],[.17,0],[-.17,.2],[.17,.2]]
  };
- for(const [a,b] of spots[face]){
-  const pip=new THREE.Mesh(new THREE.SphereGeometry(.065,12,10),mat("#173b30",.4));
-  if(axis==="top")pip.position.set(a,.49,b);
-  else if(axis==="front")pip.position.set(a,b,.49);
-  else pip.position.set(.49,b,a);
-  parent.add(pip);
- }
+ const put=(face:DieFace)=>{
+  for(const [a,b] of spots[DIE_FACE_VALUE[face]]){
+   const pip=new THREE.Mesh(new THREE.SphereGeometry(.065,12,10),mat("#173b30",.4));
+   if(face==="py")pip.position.set(a,.49,b);
+   else if(face==="ny")pip.position.set(a,-.49,b);
+   else if(face==="pz")pip.position.set(a,b,.49);
+   else if(face==="nz")pip.position.set(-a,b,-.49);
+   else if(face==="px")pip.position.set(.49,b,-a);
+   else pip.position.set(-.49,b,a);
+   parent.add(pip);
+  }
+ };
+ (Object.keys(DIE_FACE_VALUE) as DieFace[]).forEach(put);
 }
 export default function ThreeBoard(props:Props){
  const mountRef=useRef<HTMLDivElement|null>(null);
@@ -163,11 +180,16 @@ export default function ThreeBoard(props:Props){
   const color=props.players[props.turn]?.color;
   if(color){
    const base=BASES[color],px=base.x+(color==="red"||color==="blue"?5.25:.75)-7.5,pz=base.y+(color==="red"||color==="green"?5.25:.75)-7.5;
-   const cube=new THREE.Group();cube.position.set(px,1.28,pz);cube.rotation.set(-.12,.25,.08);cube.userData={kind:"dice",isRolling:props.rolling};
+   const cube=new THREE.Group();cube.position.set(px,1.28,pz);cube.userData={kind:"dice",isRolling:props.rolling};
+   // Rotate the fixed die so the rolled value lands on top, then add a small
+   // resting tilt so it sits naturally instead of perfectly square-on.
+   const value=props.dice??props.lastDice??5;
+   const baseQuat=new THREE.Quaternion().setFromEuler(new THREE.Euler(...TOP_ROTATION[value]));
+   const tiltQuat=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.10,.22,.06));
+   cube.quaternion.copy(tiltQuat).multiply(baseQuat);
    const cubeMesh=new THREE.Mesh(new THREE.BoxGeometry(.92,.92,.92),[mat("#fffdf5"),mat("#e9e3d6"),mat("#fffdf5"),mat("#ddd5c5"),mat("#fffdf5"),mat("#77796f")]);
    cubeMesh.castShadow=true;cubeMesh.receiveShadow=true;cubeMesh.userData={kind:"dice"};cube.add(cubeMesh);
-   const value=props.dice??props.lastDice??5,layout=faceLayout[value];
-   makePips(cube,layout.top,"top");makePips(cube,layout.front,"front");makePips(cube,layout.side,"side");
+   makeDiePips(cube);
    cube.traverse(object=>{object.userData.kind="dice";});dice.add(cube);
   }
  },[props.players,props.turn,props.choices,props.dice,props.lastDice,props.rolling,props.animatedToken]);

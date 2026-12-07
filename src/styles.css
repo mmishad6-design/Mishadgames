@@ -312,3 +312,16 @@
  .turn-banner strong{font-size:15px}
  .game-message{font-size:12px}
 }
+
+/* Phase 1 (A3) — online turn timer + departed players */
+.turn-timer{flex:none;padding:7px 10px;border-radius:20px;background:#ffffff14;border:1px solid #ffffff2a;color:#f4d28a;font-size:12px;font-weight:800;white-space:nowrap}
+.turn-timer.is-low{color:#ff9d9d;border-color:#ff9d9d66}
+.score-row.is-left{opacity:.62}
+.score-left{color:#b3564e;font-weight:800}
+
+/* Online lobby UI gaps — leave confirmation, host-disconnected warning */
+.online-notice{max-width:620px;margin:0 auto 16px;background:#e7f6ec;border:1px solid #bfe3c8;color:#22663a;border-radius:12px;padding:12px 14px;font-weight:700;text-align:center}
+.online-warning{color:#7a4d00;background:#fff4e0;border:1px solid #f2c879;padding:10px 12px;border-radius:8px;font-size:13px;font-weight:700;text-align:center;margin:12px 0}
+.leave-room-btn{width:100%;margin-top:12px}
+.app-shell[data-theme="dark"] .online-notice{background:#1e3a28;color:#bfe8c9;border-color:#3c6b4c}
+.app-shell[data-theme="dark"] .online-warning{background:#3a2c14;color:#ffd9a0;border-color:#7a5c22}

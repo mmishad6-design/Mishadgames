@@ -8,9 +8,13 @@ set player_indices = array[player_index]
 where cardinality(player_indices) = 0;
 
 drop function if exists public.ludo_create_room(text, uuid);
+drop function if exists public.ludo_create_room(text, uuid, integer);
 drop function if exists public.ludo_join_room(text, text, uuid);
+drop function if exists public.ludo_join_room(text, text, uuid, integer);
 
-create function public.ludo_create_room(p_name text, p_token uuid, p_player_count integer default 1)
+-- p_player_names: one typed name per seat on this device (App.tsx sends it).
+-- Falls back to p_name when missing/short, so older callers keep working.
+create or replace function public.ludo_create_room(p_name text, p_player_names text[] default null, p_token uuid default null, p_player_count integer default 1)
 returns table(room_code text, room_state jsonb)
 language plpgsql security definer
 set search_path to 'public', 'extensions'
@@ -37,7 +41,7 @@ begin
 
   v_indices := array(select generate_series(0, p_player_count - 1));
   select jsonb_agg(jsonb_build_object(
-    'name', case when i = 0 then trim(p_name) else trim(p_name) || ' ' || (i + 1)::text end,
+    'name', coalesce(nullif(trim(p_player_names[(i + 1)::integer]), ''), case when i = 0 then trim(p_name) else trim(p_name) || ' ' || (i + 1)::text end),
     'color', (array['red', 'green', 'yellow', 'blue'])[i + 1],
     'ai', false,
     'tokens', jsonb_build_array(
@@ -55,12 +59,12 @@ begin
   insert into public.ludo_rooms(code, state, status)
     values (v_code, v_state, 'waiting') returning id into v_id;
   insert into public.ludo_room_members(room_id, player_token, player_index, player_indices, player_name)
-    values (v_id, p_token, 0, v_indices, trim(p_name));
+    values (v_id, p_token, 0, v_indices, coalesce(nullif(trim(p_player_names[1]), ''), trim(p_name)));
   return query select v_code, v_state;
 end
 $function$;
 
-create function public.ludo_join_room(p_code text, p_name text, p_token uuid, p_player_count integer default 1)
+create or replace function public.ludo_join_room(p_code text, p_name text, p_player_names text[] default null, p_token uuid default null, p_player_count integer default 1)
 returns table(room_code text, room_state jsonb, your_index integer)
 language plpgsql security definer
 set search_path to 'public', 'extensions'
@@ -98,7 +102,7 @@ begin
   v_indices := array(select generate_series(v_index, v_index + p_player_count - 1));
   select coalesce(v_room.state -> 'players', '[]'::jsonb) ||
     coalesce(jsonb_agg(jsonb_build_object(
-      'name', case when i = v_index then trim(p_name) else trim(p_name) || ' ' || (i - v_index + 1)::text end,
+      'name', coalesce(nullif(trim(p_player_names[(i - v_index + 1)::integer]), ''), case when i = v_index then trim(p_name) else trim(p_name) || ' ' || (i - v_index + 1)::text end),
       'color', v_colors[i + 1],
       'ai', false,
       'tokens', jsonb_build_array(
@@ -112,7 +116,7 @@ begin
   v_room.state := jsonb_set(v_room.state, '{players}', v_players);
   update public.ludo_rooms set state = v_room.state, updated_at = now() where id = v_room.id;
   insert into public.ludo_room_members(room_id, player_token, player_index, player_indices, player_name)
-    values (v_room.id, p_token, v_index, v_indices, trim(p_name));
+    values (v_room.id, p_token, v_index, v_indices, coalesce(nullif(trim(p_player_names[1]), ''), trim(p_name)));
   return query select v_room.code, v_room.state, v_index;
 end
 $function$;
