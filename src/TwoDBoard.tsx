@@ -33,12 +33,12 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
   </g>)}
   {Object.entries(HOME_LANES).map(([color,cells])=>cells.map(([x,y],index)=><rect key={color+index} x={x*40} y={y*40} width="40" height="40" fill={PALETTE[color as Color]} stroke="#b8b9af" strokeWidth="1.2"/>))}
   <g stroke="#283b36" strokeWidth="1.5"><path d="M240 240H360V360H240Z" fill="#fffdf7"/><path d="M240 240L300 300L240 360Z" fill={PALETTE.red}/><path d="M240 240L360 240L300 300Z" fill={PALETTE.green}/><path d="M360 240L360 360L300 300Z" fill={PALETTE.yellow}/><path d="M240 360L360 360L300 300Z" fill={PALETTE.blue}/></g>
-  {COLORS.map(color=>{const base=BASES[color];const playerName=players.find(player=>player.color===color)?.name||COLOR_NAMES[color];const nameSize=playerName.length>16?8.5:playerName.length>11?9.5:11;return <g key={color}>
-   <text x={base.x*40+120} y={base.y*40+23} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={nameSize} fontWeight="500" letterSpacing="0" fill="#fff">{playerName}</text>
+  {COLORS.map(color=>{const base=BASES[color];const playerName=players.find(player=>player.color===color)?.name||COLOR_NAMES[color];const nameSize=playerName.length>16?11:playerName.length>11?12.5:14;return <g key={color}>
+   <text x={base.x*40+120} y={base.y*40+23} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={nameSize} fontWeight="700" letterSpacing=".2" fill={color==="yellow"?"#26372f":"#ffffff"}>{playerName}</text>
    {players[turn]?.color===color&&<g pointerEvents="none">
     <rect x={base.x*40+7} y={base.y*40+7} width="226" height="226" rx="12" fill="none" stroke="#f4d28a" strokeWidth="5"/>
-    <rect x={base.x*40+82} y={base.y*40+31} width="76" height="19" rx="9.5" fill="#f4d28a"/>
-    <text x={base.x*40+120} y={base.y*40+44.5} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize="9" fontWeight="800" letterSpacing=".8" fill="#26372f">CURRENT TURN</text>
+    <rect x={base.x*40+74} y={base.y*40+29} width="92" height="22" rx="11" fill="#f4d28a"/>
+    <text x={base.x*40+120} y={base.y*40+45} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize="10.5" fontWeight="800" letterSpacing=".8" fill="#26372f">CURRENT TURN</text>
    </g>}
   </g>})}
   {pieces.map(piece=>{
@@ -58,7 +58,7 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
      <path d="M-7 -4 C-6 -12 -4 -18 -3 -22 C-2 -25 0 -26 2 -25 C-1 -17 -1 -8 0 -3Z" fill="#ffffff" opacity=".16"/>
      <ellipse cy="-25" rx="7.8" ry="7.2" fill={`url(#token${piece.player.color[0].toUpperCase()+piece.player.color.slice(1)})`} stroke="#fff5df" strokeWidth="1.5"/>
      <ellipse cx="-2.8" cy="-28" rx="3.1" ry="1.7" transform="rotate(-22 -2.8 -28)" fill="#fff" opacity=".65"/>
-     <text y="-9" textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#fff" stroke="#24352d" strokeOpacity=".35" strokeWidth=".8">{piece.tokenIndex+1}</text>
+     <text y="-9" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#fff" stroke="#24352d" strokeOpacity=".35" strokeWidth=".8">{piece.tokenIndex+1}</text>
      <path d="M-8 -1 Q0 2 8 -1" fill="none" stroke="#ffffff66" strokeWidth="1" strokeLinecap="round"/>
     </g>
     {selectable&&<circle r="18" fill="none" stroke="#bd9654" strokeWidth="2" strokeDasharray="3 3"/>}
