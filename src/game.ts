@@ -1,6 +1,6 @@
 export type Color = "red" | "green" | "yellow" | "blue";
 export type Token = { progress: number };
-export type Player = { color: Color; name: string; ai: boolean; tokens: Token[] };
+export type Player = { color: Color; name: string; ai: boolean; tokens: Token[]; departed?: boolean };
 
 export const COLORS: Color[] = ["red", "green", "yellow", "blue"];
 export const COLOR_NAMES: Record<Color, string> = { red: "Red", green: "Green", yellow: "Yellow", blue: "Blue" };

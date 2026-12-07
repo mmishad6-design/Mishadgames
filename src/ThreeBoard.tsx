@@ -1,13 +1,22 @@
-import {useEffect,useRef} from "react";
+import {useEffect,useRef,useState} from "react";
 import * as THREE from "three";
 import {BASE_SPOTS,BASES,COLORS,HOME_LANES,PALETTE,SAFE,START,TRACK,tokenPosition,type Color,type Player} from "./game";
 
 type Props={
  players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;
  rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(index:number)=>void;
- animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;
+ animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;onSwitchTo2D:()=>void;
 };
-const faceLayout:Record<number,{top:number;side:number;front:number}>={1:{top:1,side:3,front:1},2:{top:2,side:4,front:2},3:{top:3,side:5,front:3},4:{top:4,side:6,front:4},5:{top:5,side:1,front:5},6:{top:6,side:2,front:6}};
+// One real die, modelled once: opposite faces add up to 7 (1↔6, 2↔5, 3↔4)
+// and the 1-2-3 corner is right-handed (with 1 on top and 2 facing you,
+// 3 is on the right). The cube is built with these fixed faces and then
+// rotated so the rolled value ends up on TOP — the side faces are never
+// picked per value, so they can never repeat or disagree.
+type DieFace="py"|"ny"|"pz"|"nz"|"px"|"nx";
+const DIE_FACE_VALUE:Record<DieFace,number>={py:1,ny:6,pz:2,nz:5,px:3,nx:4};
+// Euler rotation (three.js XYZ order) that brings each value to the top:
+// 1 is already on top, 2/5 tip around X, 3/4 roll around Z, 6 flips over.
+const TOP_ROTATION:Record<number,[number,number,number]>={1:[0,0,0],2:[-Math.PI/2,0,0],3:[0,0,Math.PI/2],4:[0,0,-Math.PI/2],5:[Math.PI/2,0,0],6:[Math.PI,0,0]};
 const darken=(hex:string,factor:number)=>new THREE.Color(hex).multiplyScalar(factor);
 const mat=(color:string,roughness=.72)=>new THREE.MeshStandardMaterial({color,roughness,metalness:.02});
 function addBox(parent:THREE.Group,x:number,y:number,z:number,w:number,h:number,d:number,material:THREE.Material){
@@ -21,14 +30,21 @@ function addTriangle(parent:THREE.Group,points:[number,number][],color:string){
  const shape=new THREE.Shape();shape.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)shape.lineTo(points[i][0],points[i][1]);shape.closePath();
  const mesh=new THREE.Mesh(new THREE.ShapeGeometry(shape),mat(color));mesh.rotation.x=-Math.PI/2;mesh.position.y=.73;mesh.receiveShadow=true;parent.add(mesh);
 }
+function addStar(parent:THREE.Group,x:number,y:number,z:number){
+ const shape=new THREE.Shape();
+ for(let i=0;i<10;i++){const r=i%2===0?.30:.13;const a=(i/10)*Math.PI*2-Math.PI/2;const px=Math.cos(a)*r,py=Math.sin(a)*r;if(i===0)shape.moveTo(px,py);else shape.lineTo(px,py);}
+ shape.closePath();
+ const mesh=new THREE.Mesh(new THREE.ShapeGeometry(shape),new THREE.MeshBasicMaterial({color:"#a67c00",side:THREE.DoubleSide}));
+ mesh.rotation.x=-Math.PI/2;mesh.position.set(x,y,z);mesh.receiveShadow=true;parent.add(mesh);
+}
 function addNameLabel(parent:THREE.Group,name:string,x:number,z:number){
  const canvas=document.createElement("canvas");canvas.width=512;canvas.height=128;
  const ctx=canvas.getContext("2d");if(!ctx)return;
- ctx.fillStyle="#fff8e9";ctx.font="bold 48px Arial";ctx.textAlign="center";ctx.textBaseline="middle";
+ ctx.fillStyle="#fff8e9";ctx.font="bold 56px Arial";ctx.textAlign="center";ctx.textBaseline="middle";
  ctx.shadowColor="#17251f";ctx.shadowBlur=5;ctx.fillText(name.slice(0,18),256,64,480);
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false}));
- sprite.position.set(x,1.02,z);sprite.scale.set(2.7,.68,1);parent.add(sprite);
+ sprite.position.set(x,1.02,z);sprite.scale.set(3,.75,1);parent.add(sprite);
 }
 function buildBoard(group:THREE.Group,players:Player[]){
  const wood=mat("#263a32"),edge=mat("#182c26"),white=mat("#fffdf7");
@@ -56,6 +72,7 @@ function buildBoard(group:THREE.Group,players:Player[]){
   const tile=addBox(group,x-7,.47,z-7,.96,.22,.96,mat(start?PALETTE[start]:safe?"#f2e8cb":"#fffdf7"));
   tile.userData={trackIndex:i};
   addBox(group,x-7,.32,z-7,.99,.12,.99,mat("#8c8779"));
+  if(safe)addStar(group,x-7,.60,z-7);
  }
  // Private six-cell home lanes.
  for(const color of COLORS)for(const [x,z] of HOME_LANES[color]){
@@ -80,29 +97,38 @@ function makeToken(parent:THREE.Group,color:string,index:number,x:number,z:numbe
  token.traverse(object=>{if((object as THREE.Mesh).isMesh)object.userData={kind:"token",index,onClick};});
  parent.add(token);return token;
 }
-function makePips(parent:THREE.Group,face:number,axis:"top"|"front"|"side"){
- const spots:Record<number,[number,number][]>={
+// Pips for every face of the fixed die, in the cube's own coordinates, so
+// rotating the cube rotates the pips with it and every face stays correct.
+function makeDiePips(parent:THREE.Group){
+ const spots:Record<number,[number,number][]> ={
   1:[[0,0]],2:[[-.17,-.17],[.17,.17]],3:[[-.17,-.17],[0,0],[.17,.17]],
   4:[[-.17,-.17],[.17,-.17],[-.17,.17],[.17,.17]],
   5:[[-.17,-.17],[.17,-.17],[0,0],[-.17,.17],[.17,.17]],
   6:[[-.17,-.2],[.17,-.2],[-.17,0],[.17,0],[-.17,.2],[.17,.2]]
  };
- for(const [a,b] of spots[face]){
-  const pip=new THREE.Mesh(new THREE.SphereGeometry(.065,12,10),mat("#173b30",.4));
-  if(axis==="top")pip.position.set(a,.49,b);
-  else if(axis==="front")pip.position.set(a,b,.49);
-  else pip.position.set(.49,b,a);
-  parent.add(pip);
- }
+ const put=(face:DieFace)=>{
+  for(const [a,b] of spots[DIE_FACE_VALUE[face]]){
+   const pip=new THREE.Mesh(new THREE.SphereGeometry(.065,12,10),mat("#173b30",.4));
+   if(face==="py")pip.position.set(a,.49,b);
+   else if(face==="ny")pip.position.set(a,-.49,b);
+   else if(face==="pz")pip.position.set(a,b,.49);
+   else if(face==="nz")pip.position.set(-a,b,-.49);
+   else if(face==="px")pip.position.set(.49,b,-a);
+   else pip.position.set(-.49,b,a);
+   parent.add(pip);
+  }
+ };
+ (Object.keys(DIE_FACE_VALUE) as DieFace[]).forEach(put);
 }
 export default function ThreeBoard(props:Props){
  const mountRef=useRef<HTMLDivElement|null>(null);
+ const [webglFailed,setWebglFailed]=useState(false);
  const piecesRef=useRef<THREE.Group|null>(null),diceRef=useRef<THREE.Group|null>(null),tokenLayerRef=useRef<THREE.Group|null>(null),ringLayerRef=useRef<THREE.Group|null>(null),tokenMapRef=useRef<Map<string,THREE.Group>>(new Map()),resetViewRef=useRef<()=>void>(()=>{}),callbacksRef=useRef({onRoll:props.onRoll,onMove:props.onMove,canRoll:props.canRoll});
  callbacksRef.current={onRoll:props.onRoll,onMove:props.onMove,canRoll:props.canRoll};
  useEffect(()=>{
   const mount=mountRef.current;if(!mount)return;
   let renderer:THREE.WebGLRenderer;
-  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"});}catch{return;}
+  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"});if(!renderer.getContext()){setWebglFailed(true);return;}}catch{setWebglFailed(true);return;}
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   renderer.domElement.className="ludo-3d-canvas";renderer.domElement.setAttribute("aria-label","Interactive three dimensional Ludo board");
@@ -123,7 +149,7 @@ export default function ThreeBoard(props:Props){
   const centroid=()=>{const values=[...activePointers.values()];return {x:values.reduce((s,p)=>s+p.x,0)/values.length,y:values.reduce((s,p)=>s+p.y,0)/values.length};};
   const distance=()=>{const values=[...activePointers.values()];return values.length<2?0:Math.hypot(values[0].x-values[1].x,values[0].y-values[1].y);};
   const onPointerDown=(event:PointerEvent)=>{activePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});renderer.domElement.setPointerCapture(event.pointerId);previousCentroid=centroid();previousDistance=distance();gestureMoved=false;};
-  const onPointerMove=(event:PointerEvent)=>{if(!activePointers.has(event.pointerId))return;const old=activePointers.get(event.pointerId)!;activePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});const center=centroid();if(activePointers.size===1){const dx=center.x-old.x,dy=center.y-old.y;if(Math.abs(dx)+Math.abs(dy)>2)gestureMoved=true;const right=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0),up=new THREE.Vector3().setFromMatrixColumn(camera.matrix,1);const scale=radius*.0017;cameraTarget.addScaledVector(right,-dx*scale);cameraTarget.addScaledVector(up,dy*scale);updateCamera();}else if(activePointers.size>=2){const dist=distance();if(previousDistance>0&&dist>0){const dx=center.x-previousCentroid.x,dy=center.y-previousCentroid.y;theta-=dx*.008;phi=THREE.MathUtils.clamp(phi+dy*.006,.28,Math.PI/2.05);radius=THREE.MathUtils.clamp(radius*(previousDistance/dist),15,42);updateCamera();if(Math.abs(dx)+Math.abs(dy)>1||Math.abs(dist-previousDistance)>1)gestureMoved=true;}previousDistance=dist;}previousCentroid=center;};
+  const onPointerMove=(event:PointerEvent)=>{if(!activePointers.has(event.pointerId))return;const old=activePointers.get(event.pointerId)!;activePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});const center=centroid();if(activePointers.size===1){const dx=center.x-old.x,dy=center.y-old.y;if(Math.abs(dx)+Math.abs(dy)>2)gestureMoved=true;theta-=dx*.008;phi=THREE.MathUtils.clamp(phi+dy*.006,.28,Math.PI/2.05);updateCamera();}else if(activePointers.size>=2){const dist=distance();if(previousDistance>0&&dist>0){const dx=center.x-previousCentroid.x,dy=center.y-previousCentroid.y;const right=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0),up=new THREE.Vector3().setFromMatrixColumn(camera.matrix,1);const scale=radius*.0017;cameraTarget.addScaledVector(right,-dx*scale);cameraTarget.addScaledVector(up,dy*scale);radius=THREE.MathUtils.clamp(radius*(previousDistance/dist),15,42);updateCamera();if(Math.abs(dx)+Math.abs(dy)>1||Math.abs(dist-previousDistance)>1)gestureMoved=true;}previousDistance=dist;}previousCentroid=center;};
   const onPointerUp=(event:PointerEvent)=>{const wasTap=!gestureMoved&&activePointers.size===1;activePointers.delete(event.pointerId);if(wasTap){const rect=renderer.domElement.getBoundingClientRect();pointer.x=((event.clientX-rect.left)/rect.width)*2-1;pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects([tokenLayer,dice],true).find(item=>item.object.userData.kind);if(hit){const data=hit.object.userData;if(data.kind==="dice"&&callbacksRef.current.canRoll)callbacksRef.current.onRoll();if(data.kind==="token"&&typeof data.index==="number"&&typeof data.onClick==="function")data.onClick();}}if(activePointers.size===0){gestureMoved=false;previousDistance=0;}else{previousCentroid=centroid();previousDistance=distance();}};
   const onWheel=(event:WheelEvent)=>{event.preventDefault();radius=THREE.MathUtils.clamp(radius*Math.exp(event.deltaY*.001),15,42);updateCamera();};
   renderer.domElement.addEventListener("pointerdown",onPointerDown);renderer.domElement.addEventListener("pointermove",onPointerMove);renderer.domElement.addEventListener("pointerup",onPointerUp);renderer.domElement.addEventListener("pointercancel",onPointerUp);renderer.domElement.addEventListener("wheel",onWheel,{passive:false});
@@ -154,18 +180,24 @@ export default function ThreeBoard(props:Props){
   const color=props.players[props.turn]?.color;
   if(color){
    const base=BASES[color],px=base.x+(color==="red"||color==="blue"?5.25:.75)-7.5,pz=base.y+(color==="red"||color==="green"?5.25:.75)-7.5;
-   const cube=new THREE.Group();cube.position.set(px,1.28,pz);cube.rotation.set(-.12,.25,.08);cube.userData={kind:"dice",isRolling:props.rolling};
+   const cube=new THREE.Group();cube.position.set(px,1.28,pz);cube.userData={kind:"dice",isRolling:props.rolling};
+   // Rotate the fixed die so the rolled value lands on top, then add a small
+   // resting tilt so it sits naturally instead of perfectly square-on.
+   const value=props.dice??props.lastDice??5;
+   const baseQuat=new THREE.Quaternion().setFromEuler(new THREE.Euler(...TOP_ROTATION[value]));
+   const tiltQuat=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.10,.22,.06));
+   cube.quaternion.copy(tiltQuat).multiply(baseQuat);
    const cubeMesh=new THREE.Mesh(new THREE.BoxGeometry(.92,.92,.92),[mat("#fffdf5"),mat("#e9e3d6"),mat("#fffdf5"),mat("#ddd5c5"),mat("#fffdf5"),mat("#77796f")]);
    cubeMesh.castShadow=true;cubeMesh.receiveShadow=true;cubeMesh.userData={kind:"dice"};cube.add(cubeMesh);
-   const value=props.dice??props.lastDice??5,layout=faceLayout[value];
-   makePips(cube,layout.top,"top");makePips(cube,layout.front,"front");makePips(cube,layout.side,"side");
+   makeDiePips(cube);
    cube.traverse(object=>{object.userData.kind="dice";});dice.add(cube);
   }
  },[props.players,props.turn,props.choices,props.dice,props.lastDice,props.rolling,props.animatedToken]);
+ if(webglFailed)return <div className="board-3d-wrap"><div className="webgl-fallback" role="alert"><strong>3D board couldn’t start</strong><p>This device or browser couldn’t start WebGL, so the 3D board is unavailable. The 2D board plays exactly the same game.</p><button type="button" onClick={props.onSwitchTo2D}>Switch to 2D board →</button></div><div className="board-3d-tools"><span>2D board works on every device.</span></div></div>;
  return <div className="board-3d-wrap">
   <div className="board-3d-stage" ref={mountRef} role="group" aria-label="3D Ludo board">
    <span className="board-3d-caption">3D BOARD · INTERACTIVE</span>
   </div>
-  <div className="board-3d-tools"><span>Drag to move · Two fingers to rotate · Pinch or scroll to zoom</span><button type="button" onClick={()=>resetViewRef.current()}>↺ Reset View</button></div>
+  <div className="board-3d-tools"><span>Drag to rotate · Two fingers to move · Pinch or scroll to zoom</span><button type="button" onClick={()=>resetViewRef.current()}>↺ Reset View</button></div>
  </div>;
 }
