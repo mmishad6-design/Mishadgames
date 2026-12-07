@@ -4,7 +4,12 @@ import {supabase} from "./supabase";
 import ThreeBoard from "./ThreeBoard";
 import TwoDBoard from "./TwoDBoard";
 type Mode="local"|"ai"|"online";
-type MatchRecord={id:number;date:string;mode:Mode;players:string[];winner:string};
+// Phase A history: duration/captures/sixes/progress are only recorded for
+// games finished after this change — older entries simply don't have them
+// (shown as "—"), never backfilled with invented values.
+type MatchRecord={id:number;date:string;mode:Mode;players:string[];winner:string;durationSeconds?:number;captures?:number;sixes?:number;progress?:number[]};
+function modeLabel(mode:Mode){return mode==="ai"?"Vs AI":mode==="online"?"Online":"Local";}
+function formatDuration(totalSeconds:number){if(totalSeconds<60)return totalSeconds+" sec";const minutes=Math.floor(totalSeconds/60);if(minutes<60)return minutes+" min";const hours=Math.floor(minutes/60);return hours+" hr "+(minutes%60)+" min";}
 function createPlayers(count:number,mode:Mode,names:string[]):Player[]{
  const colors:Color[]=count===2?["red","yellow"]:count===3?["red","green","yellow"]:COLORS;
  return colors.map((color,index)=>({color,name:mode==="ai"&&index>0?"Computer":(names[index]?.trim()||"Player "+(index+1)),ai:mode==="ai"&&index>0,tokens:Array.from({length:4},()=>({progress:-1}))}));
@@ -120,6 +125,16 @@ export default function App(){
  useEffect(()=>{resetSixStreak();},[turn]);
  const [theme,setTheme]=useState<"light"|"dark">(()=>{try{return localStorage.getItem("mishads-ludo-theme")==="dark"?"dark":"light";}catch{return "light";}});
  const [boardView,setBoardView]=useState<"2d"|"3d">(()=>{try{return localStorage.getItem("mishads-ludo-board-view")==="2d"?"2d":"3d";}catch{return "3d";}});
+ // Phase A — per-match tracking for the history record: when the current
+ // game started, how many tokens this device captured, how many 6s were
+ // rolled. Reset at every game start; read when a game is won.
+ const gameStartedAtRef=useRef<number|null>(null),matchCapturesRef=useRef(0),matchSixesRef=useRef(0);
+ const [historyModeFilter,setHistoryModeFilter]=useState<"all"|Mode>("all");
+ const [historyPlayerFilter,setHistoryPlayerFilter]=useState("all");
+ const [expandedMatchId,setExpandedMatchId]=useState<number|null>(null);
+ const [sharedMatchId,setSharedMatchId]=useState<number|null>(null);
+ const [shareError,setShareError]=useState("");
+ const shareTimer=useRef<number|undefined>(undefined);
  const [playerNames,setPlayerNames]=useState(["Player 1","Player 2","Player 3","Player 4"]);
  const [matchHistory,setMatchHistory]=useState<MatchRecord[]>(()=>{
   try{return JSON.parse(localStorage.getItem("mishads-ludo-history")||"[]") as MatchRecord[];}catch{return [];}
@@ -185,7 +200,7 @@ export default function App(){
 
 
   const clearTimers=()=>{if(rollTimer.current!==undefined)window.clearTimeout(rollTimer.current);if(passTimer.current!==undefined)window.clearTimeout(passTimer.current);if(aiTimer.current!==undefined)window.clearTimeout(aiTimer.current);if(tokenMoveTimer.current!==undefined)window.clearTimeout(tokenMoveTimer.current);setAnimatedToken(null);};
- const resetGame=()=>{clearTimers();resetSixStreak();setAutoMoveIndex(null);setPlayers(createPlayers(count,mode,playerNames));setTurn(0);setDice(null);setLastDice(null);setChoices([]);setMessage("Roll the dice to begin.");setChampion(null);setBusy(false);setPassPending(false);setStarted(true);};
+ const resetGame=(modeOverride?:Mode,countOverride?:number,namesOverride?:string[])=>{clearTimers();resetSixStreak();gameStartedAtRef.current=Date.now();matchCapturesRef.current=0;matchSixesRef.current=0;setAutoMoveIndex(null);const nextMode=modeOverride??mode,nextCount=countOverride??count,nextNames=namesOverride??playerNames;if(modeOverride!==undefined)setMode(modeOverride);if(countOverride!==undefined)setCount(countOverride);if(namesOverride!==undefined)setPlayerNames(namesOverride);setPlayers(createPlayers(nextCount,nextMode,nextNames));setTurn(0);setDice(null);setLastDice(null);setChoices([]);setMessage("Roll the dice to begin.");setChampion(null);setBusy(false);setPassPending(false);setStarted(true);};
  const exitOnlineRoom=()=>{
   // Leave immediately: go back to the setup screen FIRST, then tell the
   // server and clean up the channel in the background. Waiting for the
@@ -214,7 +229,7 @@ export default function App(){
  const nextTurn=(nextPlayers:Player[]=players)=>{clearTimers();resetSixStreak();setAutoMoveIndex(null);const next=(turn+1)%nextPlayers.length;if(mode==="online"){void syncOnlineState({players:nextPlayers,turn:next,dice:null,lastDice,choices:[],message:"Next player’s turn.",champion:null,started:true});}else{setPlayers(nextPlayers);setTurn(next);setDice(null);setChoices([]);setBusy(false);setPassPending(false);}};
  const rollDice=async()=>{
   if(!started||!current||dice!==null||busy||champion||passPending||resetRequest?.status==="pending"||(mode==="online"&&!onlineSeatIndices.includes(turn)))return;
-  if(mode==="online"){setBusy(true);const {data,error}=await supabase.rpc("ludo_roll_dice",{p_code:activeRoomCode,p_token:getOnlineToken()});if(error){setOnlineError(error.message);setBusy(false);return;}const rolled=Number(data);if(noteSix(rolled)){setBusy(false);setLastDice(rolled);setPassPending(true);void syncOnlineState({players,turn:(turn+1)%players.length,dice:null,lastDice:rolled,choices:[],message:"Three 6s in a row — turn forfeited!",champion:null,started:true});return;}const legal=legalTokens(current,rolled,players);setBusy(false);setLastDice(rolled);if(!legal.length){if(rolled===6){void syncOnlineState({players,turn,dice:null,lastDice:rolled,choices:[],message:"Six! No token can move. Roll again.",champion:null,started:true});}else{setPassPending(true);void syncOnlineState({players,turn:(turn+1)%players.length,dice:null,lastDice:rolled,choices:[],message:"No legal move. Turn passes.",champion:null,started:true});}return;}setDice(rolled);setChoices(legal);setOnlineError("");const allHome=rolled===6&&current.tokens.every(token=>token.progress===-1);const autoIndex=!current.ai&&(legal.length===1||allHome)?legal[0]:null;setMessage(autoIndex!==null?(allHome?"All tokens are home. Token "+(autoIndex+1)+" moves automatically.":"Only one legal move. Moving automatically..."):(rolled===6?"Six! Choose a token to move.":"Choose one of the highlighted tokens."));if(autoIndex!==null)setAutoMoveIndex(autoIndex);return;}
+  if(mode==="online"){setBusy(true);const {data,error}=await supabase.rpc("ludo_roll_dice",{p_code:activeRoomCode,p_token:getOnlineToken()});if(error){setOnlineError(error.message);setBusy(false);return;}const rolled=Number(data);if(rolled===6)matchSixesRef.current+=1;if(noteSix(rolled)){setBusy(false);setLastDice(rolled);setPassPending(true);void syncOnlineState({players,turn:(turn+1)%players.length,dice:null,lastDice:rolled,choices:[],message:"Three 6s in a row — turn forfeited!",champion:null,started:true});return;}const legal=legalTokens(current,rolled,players);setBusy(false);setLastDice(rolled);if(!legal.length){if(rolled===6){void syncOnlineState({players,turn,dice:null,lastDice:rolled,choices:[],message:"Six! No token can move. Roll again.",champion:null,started:true});}else{setPassPending(true);void syncOnlineState({players,turn:(turn+1)%players.length,dice:null,lastDice:rolled,choices:[],message:"No legal move. Turn passes.",champion:null,started:true});}return;}setDice(rolled);setChoices(legal);setOnlineError("");const allHome=rolled===6&&current.tokens.every(token=>token.progress===-1);const autoIndex=!current.ai&&(legal.length===1||allHome)?legal[0]:null;setMessage(autoIndex!==null?(allHome?"All tokens are home. Token "+(autoIndex+1)+" moves automatically.":"Only one legal move. Moving automatically..."):(rolled===6?"Six! Choose a token to move.":"Choose one of the highlighted tokens."));if(autoIndex!==null)setAutoMoveIndex(autoIndex);return;}
   setBusy(true);
   playSound("roll");
   // Use an unbiased cryptographic roll: reject the four excess uint32 values
@@ -227,6 +242,7 @@ export default function App(){
    randomValue = rollBuffer[0];
   } while (randomValue >= rollLimit);
   const rolled = (randomValue % 6) + 1;
+  if(rolled===6)matchSixesRef.current+=1;
   rollTimer.current=window.setTimeout(()=>{
    setBusy(false);
    setLastDice(rolled);
@@ -252,6 +268,7 @@ export default function App(){
   const rolled=dice;
   const result=moveToken(players,turn,tokenIndex,rolled);
   if(result.players===players)return;
+  if(result.captured>0)matchCapturesRef.current+=result.captured;
   const originalProgress=current.tokens[tokenIndex].progress;
   const stepsToAnimate=originalProgress===-1?1:rolled;
   const animateStep=(step:number)=>{
@@ -268,7 +285,7 @@ export default function App(){
     if(winner(result.players[turn])){
      playSound("win");
      setChampion(current.name);setMessage(current.name+" wins the game!");setDice(null);setChoices([]);if(mode==="online")void syncOnlineState({players:result.players,turn,dice:null,lastDice,choices:[],message:current.name+" wins the game!",champion:current.name,started:true});
-     setMatchHistory(history=>[{id:Date.now(),date:new Date().toISOString(),mode,players:result.players.map(player=>player.name),winner:current.name},...history].slice(0,50));
+     setMatchHistory(history=>[{id:Date.now(),date:new Date().toISOString(),mode,players:result.players.map(player=>player.name),winner:current.name,durationSeconds:gameStartedAtRef.current?Math.max(0,Math.round((Date.now()-gameStartedAtRef.current)/1000)):undefined,captures:matchCapturesRef.current,sixes:matchSixesRef.current,progress:result.players.map(player=>playerProgressPercent(player))},...history].slice(0,50));
      return;
     }
     if(rolled===6||result.captured>0||result.finished){
@@ -378,10 +395,40 @@ export default function App(){
   document.addEventListener("visibilitychange",reconnect);
   return()=>{window.removeEventListener("online",reconnect);window.removeEventListener("pageshow",reconnect);document.removeEventListener("visibilitychange",reconnect);};
  },[activeRoomCode,mode]);
+ // Online games start through applyOnlineState, not resetGame — stamp the
+ // match start (and reset the per-match counters) when a game begins here.
+ useEffect(()=>{if(started&&gameStartedAtRef.current===null){gameStartedAtRef.current=Date.now();matchCapturesRef.current=0;matchSixesRef.current=0;}if(!started)gameStartedAtRef.current=null;},[started]);
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-ai-difficulty",aiDifficulty);}catch{/* Difficulty remains available for this session if storage is unavailable. */}},[aiDifficulty]);
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-history",JSON.stringify(matchHistory));}catch{/* History remains available for this session if storage is unavailable. */}},[matchHistory]);
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-theme",theme);}catch{/* Theme remains available for this session if storage is unavailable. */}},[theme]);
  useEffect(()=>{try{localStorage.setItem("mishads-ludo-board-view",boardView);}catch{/* Board view remains available for this session if storage is unavailable. */}},[boardView]);
+ // ---- Phase A: history dashboard, filters, detail, rematch, share ----
+ // Win streaks are read oldest-first: a player's streak only survives
+ // their own matches, so a loss resets it and a match they sat out
+ // leaves it alone.
+ const playerStreaks=(()=>{const streaks:Record<string,{current:number;best:number}>={};for(const match of [...matchHistory].reverse()){for(const name of match.players){streaks[name]??={current:0,best:0};if(name===match.winner){streaks[name].current+=1;streaks[name].best=Math.max(streaks[name].best,streaks[name].current);}else{streaks[name].current=0;}}}return streaks;})();
+ const bestStreakEntry=Object.entries(playerStreaks).sort((a,b)=>b[1].best-a[1].best||b[1].current-a[1].current)[0];
+ const longestMatch=matchHistory.reduce<MatchRecord|null>((best,match)=>match.durationSeconds!==undefined&&(!best||(best.durationSeconds??0)<match.durationSeconds)?match:best,null);
+ const mostCapturesMatch=matchHistory.reduce<MatchRecord|null>((best,match)=>match.captures!==undefined&&(!best||(best.captures??0)<match.captures)?match:best,null);
+ const historyPlayerNames=Array.from(new Set(matchHistory.flatMap(match=>match.players))).sort();
+ const filteredHistory=matchHistory.filter(match=>(historyModeFilter==="all"||match.mode===historyModeFilter)&&(historyPlayerFilter==="all"||match.players.includes(historyPlayerFilter)));
+ const matchSummary=(match:MatchRecord)=>{const others=match.players.filter(name=>name!==match.winner);let text=match.winner+" won"+(others.length?" vs "+others.join(", "):"")+" — Ludo ("+modeLabel(match.mode)+")";if(match.durationSeconds!==undefined)text+=", "+formatDuration(match.durationSeconds);if(match.captures!==undefined)text+=", "+match.captures+" capture"+(match.captures===1?"":"s");return text;};
+ const shareMatch=async(match:MatchRecord)=>{const text=matchSummary(match);try{if(navigator.share){await navigator.share({text});return;}if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");await navigator.clipboard.writeText(text);setShareError("");setSharedMatchId(match.id);if(shareTimer.current!==undefined)window.clearTimeout(shareTimer.current);shareTimer.current=window.setTimeout(()=>setSharedMatchId(null),2000);}catch(error){if(error instanceof Error&&error.name==="AbortError")return;setSharedMatchId(null);setShareError("Sharing didn't work — copy this: "+text);}};
+ const rematch=(match:MatchRecord)=>{
+  setExpandedMatchId(null);
+  if(match.mode==="online"){
+   // Online rematch never rejoins the old room: it opens the online
+   // setup screen with the same player count and names, ready to create
+   // or join a fresh room.
+   setMode("online");setStarted(false);setActiveRoomCode(null);
+   setOnlinePlayerCount(Math.min(4,Math.max(1,match.players.length)));
+   setOnlinePlayerNames(Array.from({length:4},(_,i)=>match.players[i]||"Player "+(i+1)));
+   setOnlineName(match.players[0]||"");
+   return;
+  }
+  // Local / Vs AI rematch starts immediately with the same players.
+  resetGame(match.mode,match.players.length,match.players);
+ };
  const playerStats=matchHistory.reduce<Record<string,{played:number;won:number}>>((stats,match)=>{
   for(const name of match.players){stats[name]??={played:0,won:0};stats[name].played+=1;if(name===match.winner)stats[name].won+=1;}
   return stats;
@@ -404,19 +451,33 @@ export default function App(){
     <label className="field-label">NUMBER OF PLAYERS</label><div className="player-count">{[2,3,4].map(number=><button key={number} className={count===number?"selected":""} onClick={()=>setCount(number)}>{number} Players</button>)}</div>
     <label className="field-label name-field-label">PLAYER NAMES</label><div className="name-fields">{Array.from({length:count},(_,index)=><label className="name-field" key={index}><span>{mode==="ai"&&index>0?"COMPUTER":"PLAYER "+(index+1)}</span><input value={mode==="ai"&&index>0?"Computer":playerNames[index]} disabled={mode==="ai"&&index>0} maxLength={20} onChange={event=>setPlayerNames(values=>values.map((name,i)=>i===index?event.target.value:name))} placeholder={"Player "+(index+1)}/></label>)}</div>
     {mode==="ai"&&<><label className="field-label">AI DIFFICULTY</label><div className="difficulty-grid" role="group" aria-label="AI difficulty">{AI_DIFFICULTIES.map(level=><button key={level.id} type="button" className={"difficulty-card"+(aiDifficulty===level.id?" selected":"")} onClick={()=>setAiDifficulty(level.id)} aria-pressed={aiDifficulty===level.id}><b>{level.label}</b><small>{level.hint}</small></button>)}</div></>}
-    <button className="primary-btn" onClick={resetGame}>START NEW GAME <span>→</span></button><p className="footnote">Free to play · No account needed · Made by Mishad</p>
+    <button className="primary-btn" onClick={()=>resetGame()}>START NEW GAME <span>→</span></button><p className="footnote">Free to play · No account needed · Made by Mishad</p>
     </>}
    </div>
-   {<section className="history-panel"><div className="history-heading"><div><span className="step">YOUR LOCAL RECORD</span><h2>Match History &amp; Statistics</h2></div><div className="history-heading-actions"><span className="history-total">{matchHistory.length} MATCHES</span>{matchHistory.length>0&&<button className="history-clear" type="button" onClick={()=>setMatchHistory([])}>Clear history</button>}</div></div>
+   {<section className="history-panel"><div className="history-heading"><div><span className="step">YOUR LOCAL RECORD</span><h2>Match History &amp; Statistics</h2></div><div className="history-heading-actions"><span className="history-total">{matchHistory.length} MATCHES</span>{matchHistory.length>0&&<button className="history-clear" type="button" onClick={()=>{setMatchHistory([]);setExpandedMatchId(null);}}>Clear history</button>}</div></div>
     {matchHistory.length===0?<p className="history-empty">No matches yet — play your first game! Finished games will show up here with the winner, the mode and the date.</p>:<>
-    <div className="history-stats"><div><strong>{matchHistory.length}</strong><span>Matches played</span></div><div><strong>{matchHistory.filter(match=>match.mode==="local").length}</strong><span>Local matches</span></div><div><strong>{matchHistory.filter(match=>match.mode==="ai").length}</strong><span>Vs AI matches</span></div><div><strong>{matchHistory.filter(match=>match.mode==="online").length}</strong><span>Online matches</span></div></div>
-    <div className="history-columns"><div className="history-block"><h3>Player Statistics</h3>{rankedStats.map(([name,stat])=><div className="history-player" key={name}><span>{name}</span><small>{stat.won} wins · {stat.played} played</small><b>{stat.played?Math.round(stat.won/stat.played*100):0}%</b></div>)}</div>
-     <div className="history-block"><h3>Recent Matches</h3>{matchHistory.slice(0,8).map(match=><div className="history-match" key={match.id}><div><b>{match.winner} won</b><small>{new Date(match.date).toLocaleDateString()} · {match.mode==="ai"?"Vs AI":match.mode==="online"?"Online":"Local"} · {match.players.length} players</small></div><span>✓</span></div>)}</div></div>
+    <div className="history-stats"><div><strong>{matchHistory.length}</strong><span>Matches played</span></div><div><strong>{bestStreakEntry?bestStreakEntry[1].best+" in a row":"—"}</strong><span>Best win streak{bestStreakEntry?" · "+bestStreakEntry[0]:""}</span></div><div><strong>{longestMatch&&longestMatch.durationSeconds!==undefined?formatDuration(longestMatch.durationSeconds):"—"}</strong><span>Longest match{longestMatch?" · "+longestMatch.winner+" won":""}</span></div><div><strong>{mostCapturesMatch&&mostCapturesMatch.captures!==undefined?String(mostCapturesMatch.captures):"—"}</strong><span>Most captures in one match{mostCapturesMatch?" · "+mostCapturesMatch.winner:""}</span></div></div>
+    <div className="history-columns"><div className="history-block"><h3>Player Statistics</h3>{rankedStats.map(([name,stat])=><div className="history-player" key={name}><span>{name}</span><small>{stat.won} wins · {stat.played} played · best streak {playerStreaks[name]?.best??0}</small><b>{stat.played?Math.round(stat.won/stat.played*100):0}%</b></div>)}</div>
+     <div className="history-block"><h3>Recent Matches</h3>
+      <div className="history-filters"><label><span>MODE</span><select value={historyModeFilter} onChange={e=>setHistoryModeFilter(e.target.value as "all"|Mode)} aria-label="Filter matches by mode"><option value="all">All modes ({matchHistory.length})</option><option value="local">Local ({matchHistory.filter(match=>match.mode==="local").length})</option><option value="ai">Vs AI ({matchHistory.filter(match=>match.mode==="ai").length})</option><option value="online">Online ({matchHistory.filter(match=>match.mode==="online").length})</option></select></label><label><span>PLAYER</span><select value={historyPlayerFilter} onChange={e=>setHistoryPlayerFilter(e.target.value)} aria-label="Filter matches by player"><option value="all">All players</option>{historyPlayerNames.map(name=><option value={name} key={name}>{name}</option>)}</select></label></div>
+      {filteredHistory.length===0?<p className="history-empty">No matches match these filters. Try another mode or player.</p>:<p className="history-filter-count">Showing {filteredHistory.length} of {matchHistory.length} matches · newest first</p>}
+      {filteredHistory.map(match=><div className={"history-match"+(expandedMatchId===match.id?" is-open":"")} key={match.id} role="button" tabIndex={0} aria-expanded={expandedMatchId===match.id} onClick={()=>setExpandedMatchId(value=>value===match.id?null:match.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setExpandedMatchId(value=>value===match.id?null:match.id);}}}><div><b>{match.winner} won</b><small>{new Date(match.date).toLocaleDateString()} · {modeLabel(match.mode)} · {match.players.length} players</small></div><span className="history-expand" aria-hidden="true">›</span>{expandedMatchId===match.id&&<div className="history-detail" onClick={e=>e.stopPropagation()}>
+       <div className="history-detail-row"><span>Date</span><b>{new Date(match.date).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})}</b></div>
+       <div className="history-detail-row"><span>Mode</span><b>{modeLabel(match.mode)}</b></div>
+       <div className="history-detail-row"><span>Winner</span><b>{match.winner}</b></div>
+       {match.players.map((name,index)=><div className="history-detail-row" key={name}><span>{name}</span><b>{match.progress?.[index]!==undefined?match.progress[index]+"% progress":"—"}</b></div>)}
+       <div className="history-detail-row"><span>Duration</span><b>{match.durationSeconds!==undefined?formatDuration(match.durationSeconds):"—"}</b></div>
+       <div className="history-detail-row"><span>Captures</span><b>{match.captures!==undefined?String(match.captures):"—"}</b></div>
+       <div className="history-detail-row"><span>Sixes rolled</span><b>{match.sixes!==undefined?String(match.sixes):"—"}</b></div>
+       <div className="history-actions"><button className="history-rematch" type="button" onClick={e=>{e.stopPropagation();rematch(match);}}>↻ Rematch</button><button className="history-share" type="button" onClick={e=>{e.stopPropagation();void shareMatch(match);}}>{sharedMatchId===match.id?"Copied! ✓":"Share result"}</button></div>
+       {shareError&&<p className="history-share-error" role="alert">{shareError}</p>}
+      </div>}</div>)}
+     </div></div>
     </>}
    </section>}
 
   </section>:<section className="play-wrap">
-   {champion&&<div className="winner-celebration" role="status" aria-live="assertive"><div className="winner-confetti" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{"--piece":i} as React.CSSProperties}/>)}</div><div className="winner-content"><span className="winner-kicker">GAME COMPLETE</span><strong>{champion} wins!</strong><p>Well played. Ready for another round?</p><button className="winner-replay" onClick={mode==="online"?()=>void requestOnlineReset():resetGame} disabled={mode==="online"&&((onlineIndex!==0&&!hostDeparted)||onlineBusy||resetRequest?.status==="pending")}>{mode==="online"?"REQUEST REPLAY":"PLAY AGAIN"} <span>↻</span></button></div></div>}
+   {champion&&<div className="winner-celebration" role="status" aria-live="assertive"><div className="winner-confetti" aria-hidden="true">{Array.from({length:18},(_,i)=><i key={i} style={{"--piece":i} as React.CSSProperties}/>)}</div><div className="winner-content"><span className="winner-kicker">GAME COMPLETE</span><strong>{champion} wins!</strong><p>Well played. Ready for another round?</p><button className="winner-replay" onClick={mode==="online"?()=>void requestOnlineReset():()=>resetGame()} disabled={mode==="online"&&((onlineIndex!==0&&!hostDeparted)||onlineBusy||resetRequest?.status==="pending")}>{mode==="online"?"REQUEST REPLAY":"PLAY AGAIN"} <span>↻</span></button></div></div>}
    {mode==="online"&&resetRequest&&<div className="reset-request" role="status">
     {resetRequest.status==="pending"?<>
      <b>Host requested a game reset</b>
@@ -424,7 +485,7 @@ export default function App(){
      {onlineIndex!==0&&<div className="reset-actions"><button type="button" disabled={onlineBusy||Date.now()>Number(resetRequest.expiresAt)} onClick={()=>void respondOnlineReset(true)}>ACCEPT RESET</button><button type="button" disabled={onlineBusy||Date.now()>Number(resetRequest.expiresAt)} onClick={()=>void respondOnlineReset(false)}>DECLINE</button></div>}
     </>:resetRequest.status==="declined"?<p>A player declined the reset. The game was not reset.</p>:resetRequest.status==="expired"?<p>Reset request expired. The game was not reset.</p>:resetRequest.status==="approved"?<p>Everyone approved. The game has been reset.</p>:null}
    </div>}
-   <div className="game-heading"><button className="back-btn" onClick={backToSetup}>← Setup</button><div className="game-heading-actions"><div className="board-view-switch" role="group" aria-label="Board view"><button type="button" className={boardView==="2d"?"selected":""} aria-pressed={boardView==="2d"} onClick={()=>setBoardView("2d")}>2D</button><button type="button" className={boardView==="3d"?"selected":""} aria-pressed={boardView==="3d"} onClick={()=>setBoardView("3d")}>3D</button></div>{mode==="online"?<><button className="back-btn" onClick={backToSetup} disabled={onlineBusy}>🚪 Leave</button>{(onlineIndex===0||hostDeparted)&&<button className="back-btn" onClick={()=>void requestOnlineReset()} disabled={onlineBusy||resetRequest?.status==="pending"}>↻ Request Reset</button>}</>:<button className="back-btn" onClick={resetGame}>↻ Restart</button>}</div></div>
+   <div className="game-heading"><button className="back-btn" onClick={backToSetup}>← Setup</button><div className="game-heading-actions"><div className="board-view-switch" role="group" aria-label="Board view"><button type="button" className={boardView==="2d"?"selected":""} aria-pressed={boardView==="2d"} onClick={()=>setBoardView("2d")}>2D</button><button type="button" className={boardView==="3d"?"selected":""} aria-pressed={boardView==="3d"} onClick={()=>setBoardView("3d")}>3D</button></div>{mode==="online"?<><button className="back-btn" onClick={backToSetup} disabled={onlineBusy}>🚪 Leave</button>{(onlineIndex===0||hostDeparted)&&<button className="back-btn" onClick={()=>void requestOnlineReset()} disabled={onlineBusy||resetRequest?.status==="pending"}>↻ Request Reset</button>}</>:<button className="back-btn" onClick={()=>resetGame()}>↻ Restart</button>}</div></div>
    <div className="game-status">
     <div className="turn-banner"><i className="turn-dot" style={{background:current?PALETTE[current.color]:"#8a9187"}} aria-hidden="true"/><div><span className="turn-label">{champion?"GAME OVER":"CURRENT TURN"}</span><strong>{champion?champion+" wins the game!":current?current.name+"’s turn":"Your turn"}</strong></div>{sixStreak>0&&!champion&&<span className="turn-dice six-streak" title="Consecutive sixes — three in a row forfeits the turn">🔥 6 ×{sixStreak}</span>}{mode==="ai"&&<span className="turn-dice ai-chip" title="AI difficulty">🤖 {aiDifficulty==="easy"?"Easy":aiDifficulty==="hard"?"Hard":"Medium"}</span>}{(dice??lastDice)!==null&&<span className="turn-dice">🎲 {dice??lastDice}</span>}{mode==="online"&&started&&!champion&&turnSecondsLeft!==null&&<span className={"turn-timer"+(turnSecondsLeft<=10?" is-low":"")} title="Time left for this turn">⏱ {turnSecondsLeft}s</span>}</div>
     <p className="game-message" role="status" aria-live="polite">{message}</p>
