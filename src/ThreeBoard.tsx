@@ -5,7 +5,7 @@ import {BASE_SPOTS,BASES,COLORS,HOME_LANES,PALETTE,SAFE,START,TRACK,tokenPositio
 type Props={
  players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;
  rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(index:number)=>void;
- animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;onSwitchTo2D:()=>void;
+ animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;captureFx:{pos:[number,number];key:number}|null;captureGhosts:{color:Color;pos:[number,number];spin:number}[];onSwitchTo2D:()=>void;
 };
 // One real die, modelled once: opposite faces add up to 7 (1↔6, 2↔5, 3↔4)
 // and the 1-2-3 corner is right-handed (with 1 on top and 2 facing you,
@@ -22,7 +22,7 @@ const darken=(hex:string,factor:number)=>new THREE.Color(hex).multiplyScalar(fac
 // MeshStandardMaterial per tile wastes GPU programs on a phone.
 const matCache=new Map<string,THREE.MeshStandardMaterial>();
 const mat=(color:string,roughness=.72,metalness=.02)=>{const key=color+"|"+roughness+"|"+metalness;let m=matCache.get(key);if(!m){m=new THREE.MeshStandardMaterial({color,roughness,metalness});matCache.set(key,m);}return m;};
-const goldTrimMat=()=>mat("#c9a24b",.32,.55);
+const goldTrimMat=()=>mat("#d4af37",.22,.78);
 function addBox(parent:THREE.Group,x:number,y:number,z:number,w:number,h:number,d:number,material:THREE.Material){
  const geometry=new THREE.BoxGeometry(w,h,d);
  const mesh=new THREE.Mesh(geometry,material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
@@ -51,7 +51,7 @@ function addNameLabel(parent:THREE.Group,name:string,x:number,z:number){
  sprite.position.set(x,1.02,z);sprite.scale.set(3,.75,1);parent.add(sprite);
 }
 function buildBoard(group:THREE.Group,players:Player[]){
- const wood=mat("#263a32"),edge=mat("#182c26"),white=mat("#fffdf7"),gold=goldTrimMat();
+ const wood=mat("#f3e9d2",.5,.08),edge=mat("#8a6d1f",.3,.65),white=mat("#fffdf7"),gold=goldTrimMat();
  addBox(group,0,-.18,0,15.45,.55,15.45,wood);
  addBox(group,0,-.48,0,15.7,.12,15.7,edge);
  // Finished gold rim around the base slab so the board edge reads as a frame.
@@ -163,7 +163,7 @@ export default function ThreeBoard(props:Props){
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   renderer.domElement.className="ludo-3d-canvas";renderer.domElement.setAttribute("aria-label","Interactive three dimensional Ludo board");
   mount.appendChild(renderer.domElement);
-  const scene=new THREE.Scene();scene.background=new THREE.Color("#d9c9a7");scene.fog=new THREE.Fog("#d9c9a7",28,55);
+  const scene=new THREE.Scene();scene.background=new THREE.Color("#0d1230");scene.fog=new THREE.Fog("#0d1230",30,58);
   const camera=new THREE.PerspectiveCamera(34,1,.1,100);camera.position.set(11.5,20,22);camera.lookAt(0,.1,0);
   const cameraTarget=new THREE.Vector3(0,.1,0);let radius=camera.position.distanceTo(cameraTarget),theta=Math.atan2(camera.position.x-cameraTarget.x,camera.position.z-cameraTarget.z),phi=Math.acos((camera.position.y-cameraTarget.y)/radius);
   const updateCamera=()=>{phi=THREE.MathUtils.clamp(phi,.28,Math.PI/2.05);radius=THREE.MathUtils.clamp(radius,15,42);camera.position.set(cameraTarget.x+radius*Math.sin(phi)*Math.sin(theta),cameraTarget.y+radius*Math.cos(phi),cameraTarget.z+radius*Math.sin(phi)*Math.cos(theta));camera.lookAt(cameraTarget);};
@@ -191,9 +191,10 @@ export default function ThreeBoard(props:Props){
   renderer.domElement.addEventListener("pointerdown",onPointerDown);renderer.domElement.addEventListener("pointermove",onPointerMove);renderer.domElement.addEventListener("pointerup",onPointerUp);renderer.domElement.addEventListener("pointercancel",onPointerUp);renderer.domElement.addEventListener("wheel",onWheel,{passive:false});
   const resize=()=>{const width=mount.clientWidth||600,height=mount.clientHeight||width;renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();};
   const observer=new ResizeObserver(resize);observer.observe(mount);resize();
-  let frame=0;const clock=new THREE.Clock();const render=()=>{frame=requestAnimationFrame(render);const delta=Math.min(clock.getDelta(),.05);for(const token of tokenLayer.children as THREE.Group[]){const target=token.userData.target as THREE.Vector3|undefined;if(target){token.position.lerp(target,1-Math.exp(-delta*16));if(token.position.distanceToSquared(target)<.0004)token.position.copy(target);}const hl=token.userData.hl as THREE.Group|undefined;if(hl){const pulse=1+Math.sin(clock.elapsedTime*4)*.07;hl.scale.setScalar(pulse);const ringMat=(hl.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;ringMat.opacity=.72+Math.sin(clock.elapsedTime*4)*.22;}}for(const die of dice.children as THREE.Group[]){if(die.userData.isRolling){die.rotation.x+=delta*30;die.rotation.y+=delta*38;die.rotation.z+=delta*24;die.position.y=1.28+Math.sin(clock.elapsedTime*18)*.07;}}renderer.render(scene,camera);};render();
+  let frame=0;const clock=new THREE.Clock();const render=()=>{frame=requestAnimationFrame(render);const delta=Math.min(clock.getDelta(),.05);for(const token of tokenLayer.children as THREE.Group[]){const target=token.userData.target as THREE.Vector3|undefined;if(target){token.position.lerp(target,1-Math.exp(-delta*16));if(token.position.distanceToSquared(target)<.0004)token.position.copy(target);if(token.userData.moving)token.position.y=target.y+Math.abs(Math.sin(clock.elapsedTime*13))*.24;}const hl=token.userData.hl as THREE.Group|undefined;if(hl){const pulse=1+Math.sin(clock.elapsedTime*4)*.07;hl.scale.setScalar(pulse);const ringMat=(hl.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;ringMat.opacity=.72+Math.sin(clock.elapsedTime*4)*.22;}}for(const die of dice.children as THREE.Group[]){if(die.userData.isRolling){die.rotation.x+=delta*30;die.rotation.y+=delta*38;die.rotation.z+=delta*24;die.position.y=1.28+Math.sin(clock.elapsedTime*18)*.07;}}renderer.render(scene,camera);};render();
   return()=>{cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener("pointerdown",onPointerDown);renderer.domElement.removeEventListener("pointermove",onPointerMove);renderer.domElement.removeEventListener("pointerup",onPointerUp);renderer.domElement.removeEventListener("pointercancel",onPointerUp);renderer.domElement.removeEventListener("wheel",onWheel);resetViewRef.current=()=>{};renderer.dispose();matCache.clear();mount.removeChild(renderer.domElement);scene.traverse(object=>{const mesh=object as THREE.Mesh;if(mesh.geometry)mesh.geometry.dispose();const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];materials?.forEach(material=>material?.dispose());});piecesRef.current=null;diceRef.current=null;tokenLayerRef.current=null;ringLayerRef.current=null;tokenMapRef.current.clear();};
  },[]);
+ useEffect(()=>{const ringLayer=ringLayerRef.current;if(!ringLayer||!props.captureFx)return;const burst=new THREE.Group();const ring=new THREE.Mesh(new THREE.RingGeometry(.34,.46,40),new THREE.MeshBasicMaterial({color:"#ffd54f",side:THREE.DoubleSide,transparent:true,opacity:1}));ring.rotation.x=-Math.PI/2;burst.add(ring);for(let i=0;i<10;i++){const spark=new THREE.Mesh(new THREE.SphereGeometry(.055,10,8),new THREE.MeshBasicMaterial({color:i%2?"#ffd54f":"#fff3c4"}));const a=i/10*Math.PI*2;spark.position.set(Math.cos(a)*.5,.25,Math.sin(a)*.5);burst.add(spark);}burst.position.set(props.captureFx.pos[0]-7,1.0,props.captureFx.pos[1]-7);ringLayer.add(burst);const started=performance.now();let raf=0;const tick=()=>{const t=(performance.now()-started)/850;if(t>=1){ringLayer.remove(burst);return;}burst.scale.setScalar(1+t*1.7);burst.position.y=1.0+t*.55;burst.rotation.y=t*2.4;ring.material.opacity=1-t;raf=requestAnimationFrame(tick);};tick();return()=>{cancelAnimationFrame(raf);ringLayer.remove(burst);};},[props.captureFx]);
  useEffect(()=>{
   const tokenLayer=tokenLayerRef.current,ringLayer=ringLayerRef.current,dice=diceRef.current;if(!tokenLayer||!ringLayer||!dice)return;
   ringLayer.clear();dice.clear();
@@ -211,7 +212,7 @@ export default function ThreeBoard(props:Props){
    const target=new THREE.Vector3(x+dx,.82,z+dz);
    let token=tokenMapRef.current.get(key);
    if(!token){token=makeToken(tokenLayer,PALETTE[piece.player.color],piece.tokenIndex,x+dx,z+dz,selectable,()=>selectable&&callbacksRef.current.onMove(piece.tokenIndex)) as THREE.Group;token.userData.target=target.clone();tokenMapRef.current.set(key,token);}
-   else {token.userData.target=target;token.userData.onClick=()=>selectable&&callbacksRef.current.onMove(piece.tokenIndex);token.traverse(object=>{if(object.userData.kind==="token")object.userData.onClick=token!.userData.onClick;});updateTokenHighlight(token,selectable);}
+   else {token.userData.moving=piece.moving;token.userData.target=target;token.userData.onClick=()=>selectable&&callbacksRef.current.onMove(piece.tokenIndex);token.traverse(object=>{if(object.userData.kind==="token")object.userData.onClick=token!.userData.onClick;});updateTokenHighlight(token,selectable);}
   }
   const color=props.players[props.turn]?.color;
   if(color){
