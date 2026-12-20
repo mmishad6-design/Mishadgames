@@ -405,3 +405,11 @@ body{background:radial-gradient(120% 90% at 50% -10%,#7c3aed 0%,#4338ca 34%,#0f7
 .primary-btn{background:linear-gradient(120deg,#7c3aed,#db2777);border-radius:13px;box-shadow:0 10px 24px #db277755}
 .board-3d-stage{background:radial-gradient(120% 100% at 50% 0%,#26306e 0%,#0d1230 72%);border:2px solid #d4af37;border-radius:18px}
 @media(prefers-reduced-motion:reduce){.gold-pulse-ring,.capture-burst{animation:none}}
+
+/* ===== Board-surface redo (2026-12-20): the BOARD itself matches the
+   reference — cream slab, thick gold frame, home trays with token wells,
+   raised glossy cells. Page background intentionally untouched. ===== */
+.board-frame{padding:10px;border-radius:26px}
+.board-svg{border:0;border-radius:22px;box-shadow:0 26px 44px #0009}
+.board-3d-stage{border:3px solid #d4af37;border-radius:20px;box-shadow:0 26px 44px #0009,inset 0 0 0 2px #fff3c455}
+@media(max-width:600px){.board-frame{padding:6px;border-radius:20px}.board-svg{border-radius:16px}}
