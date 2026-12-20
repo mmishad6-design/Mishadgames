@@ -4,7 +4,7 @@ const DICE_DOTS:Record<number,[number,number][]> = {
   4:[[-14,-14],[14,-14],[-14,14],[14,14]],5:[[-14,-14],[14,-14],[0,0],[-14,14],[14,14]],
   6:[[-14,-14],[14,-14],[-14,0],[14,0],[-14,14],[14,14]]
 };
-export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,canRoll,onRoll,onMove,animatedToken}:{players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(i:number)=>void;animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null}){
+export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,canRoll,onRoll,onMove,animatedToken,captureFx,captureGhosts}:{players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(i:number)=>void;animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;captureFx:{pos:[number,number];key:number}|null;captureGhosts:{color:Color;pos:[number,number];spin:number}[]}){
  const displayValue=dice??lastDice??5;
  const faceLayout:Record<number,{top:number;side:number}>={1:{top:2,side:3},2:{top:1,side:4},3:{top:1,side:5},4:{top:2,side:6},5:{top:3,side:1},6:{top:4,side:2}};
  const faceDots=(value:number)=>DICE_DOTS[value].map(([x,y])=>[x/14,y/14] as [number,number]);
@@ -18,17 +18,17 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
    <radialGradient id="tokenGreen" cx="28%" cy="22%" r="78%"><stop offset="0" stopColor="#a7f2c1"/><stop offset=".35" stopColor="#38b982"/><stop offset="1" stopColor="#126143"/></radialGradient>
    <radialGradient id="tokenYellow" cx="28%" cy="22%" r="78%"><stop offset="0" stopColor="#fff0a8"/><stop offset=".35" stopColor="#f2c64e"/><stop offset="1" stopColor="#b47a20"/></radialGradient>
    <radialGradient id="tokenBlue" cx="28%" cy="22%" r="78%"><stop offset="0" stopColor="#b6dcff"/><stop offset=".35" stopColor="#5b9ddd"/><stop offset="1" stopColor="#28578e"/></radialGradient>
-   <filter id="token3dShadow" x="-60%" y="-60%" width="220%" height="240%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.8"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".42"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+   <linearGradient id="homeRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ff7a6b"/><stop offset=".55" stopColor="#ef4444"/><stop offset="1" stopColor="#b91c1c"/></linearGradient><linearGradient id="homeGreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4ade80"/><stop offset=".55" stopColor="#22c55e"/><stop offset="1" stopColor="#15803d"/></linearGradient><linearGradient id="homeYellow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fde047"/><stop offset=".55" stopColor="#facc15"/><stop offset="1" stopColor="#d97706"/></linearGradient><linearGradient id="homeBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#60a5fa"/><stop offset=".55" stopColor="#3b82f6"/><stop offset="1" stopColor="#1d4ed8"/></linearGradient><filter id="token3dShadow" x="-60%" y="-60%" width="220%" height="240%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.8"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".42"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
   <rect width="600" height="600" fill="var(--board-surface)"/>
   {COLORS.map(color=>{const base=BASES[color];return <g key={color}>
-   <rect x={base.x*40} y={base.y*40} width="240" height="240" fill={PALETTE[color]} stroke="#283b36" strokeWidth="2"/>
-   <rect x={base.x*40+34} y={base.y*40+34} width="172" height="172" rx="9" fill="#fffdf7" stroke="#fff" strokeWidth="5"/>
+   <rect x={base.x*40+3} y={base.y*40+3} width="234" height="234" rx="26" fill={`url(#home${color[0].toUpperCase()+color.slice(1)})`} stroke="#ffffff" strokeWidth="3"/>
+   <rect x={base.x*40+34} y={base.y*40+34} width="172" height="172" rx="22" fill="#fffdf7" stroke="#ffffff" strokeWidth="5"/>
    {BASE_SPOTS[color].map(([x,y],index)=><circle key={index} cx={x*40} cy={y*40} r="25" fill={PALETTE[color]} stroke="#d7d2c5" strokeWidth="3"/>)}
   </g>})}
   {TRACK.map(([x,y],index)=><g key={index}>
    <rect x={x*40} y={y*40} width="40" height="40" fill={SAFE.has(index)?"var(--board-safe)":"var(--board-surface)"} stroke="#b8b9af" strokeWidth="1.2"/>
-   {SAFE.has(index)&&<text x={x*40+20} y={y*40+26} textAnchor="middle" fontSize="18" fill="#a18a56">✦</text>}
+   {SAFE.has(index)&&<text x={x*40+20} y={y*40+26} textAnchor="middle" fontSize="21" fontWeight="900" fill="#d9a521">✦</text>}
    {Object.entries(START).some(([,start])=>start===index)&&<rect x={x*40+3} y={y*40+3} width="34" height="34" fill={PALETTE[Object.keys(START).find(key=>START[key as Color]===index) as Color]} opacity=".9"/>}
   </g>)}
   {Object.entries(HOME_LANES).map(([color,cells])=>cells.map(([x,y],index)=><rect key={color+index} x={x*40} y={y*40} width="40" height="40" fill={PALETTE[color as Color]} stroke="#b8b9af" strokeWidth="1.2"/>))}
@@ -61,9 +61,11 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
      <text y="-9" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#fff" stroke="#24352d" strokeOpacity=".35" strokeWidth=".8">{piece.tokenIndex+1}</text>
      <path d="M-8 -1 Q0 2 8 -1" fill="none" stroke="#ffffff66" strokeWidth="1" strokeLinecap="round"/>
     </g>
-    {selectable&&<circle r="18" fill="none" stroke="#bd9654" strokeWidth="2" strokeDasharray="3 3"/>}
+    {selectable&&<><circle className="gold-pulse-ring" r="19" fill="none" stroke="#ffd54f" strokeWidth="3.5"/><circle r="15" fill="none" stroke="#fff3c4" strokeWidth="1.6" opacity=".9"/></>}
    </g>;
   })}
+  {captureGhosts.map((ghost,i)=><g key={"ghost"+i} className="capture-ghost" transform={`translate(${ghost.pos[0]*40+20},${ghost.pos[1]*40+20}) rotate(${ghost.spin})`}><ellipse cy="9" rx="13.5" ry="5.5" fill="#14231d" opacity=".35"/><path d="M-10 0 C-10 -7 -7 -13 -6 -18 C-5 -23 -4 -27 0 -28 C4 -27 5 -23 6 -18 C7 -13 10 -7 10 0 C7 3 -7 3 -10 0Z" fill={PALETTE[ghost.color]} stroke="#fff5df" strokeWidth="1.4"/><ellipse cy="-25" rx="7.8" ry="7.2" fill={PALETTE[ghost.color]} stroke="#fff5df" strokeWidth="1.5"/></g>)}
+  {captureFx&&<g key={captureFx.key} className="capture-burst" transform={`translate(${captureFx.pos[0]*40+20},${captureFx.pos[1]*40+20})`} pointerEvents="none">{[0,45,90,135,180,225,270,315].map(a=><path key={a} d="M0 -14 L4 -30 L-4 -30 Z" fill="#ffd54f" transform={`rotate(${a})`}/>)}<circle r="17" fill="none" stroke="#ffd54f" strokeWidth="4"/><text y="-34" textAnchor="middle" fontSize="19" fontWeight="900" fill="#b45309" stroke="#fff7d6" strokeWidth="3" paintOrder="stroke">💥</text></g>}
   {(()=>{const color=players[turn]?.color;if(!color)return null;const base=BASES[color];return <g
    className={`home-dice ${canRoll?"is-clickable":""} ${rolling?"is-rolling":""}`}
    transform={`translate(${base.x*40+(color==="red"||color==="blue"?210:30)},${base.y*40+(color==="red"||color==="green"?210:30)})`}

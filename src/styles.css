@@ -385,3 +385,23 @@
 .app-shell[data-theme="dark"] .history-share{color:#e4c27f;border-color:#9c8051}
 .app-shell[data-theme="dark"] .history-share-error{color:#f0a29a}
 @media(max-width:560px){.history-filters{grid-template-columns:1fr 1fr}}
+
+/* ===== Modern colourful update (approved 2026-12-20): existing board,
+   vibrant gradient, glossy candy tokens, gold glow. Visual layer only. */
+body{background:radial-gradient(120% 90% at 50% -10%,#7c3aed 0%,#4338ca 34%,#0f766e 72%,#082f2e 100%)}
+.app-shell{--board-surface:#fffdf4;--board-safe:#fef3c7}
+.board-frame{background:linear-gradient(155deg,#fde68a 0%,#d4af37 45%,#92600a 100%);border:2px solid #f7d774;border-radius:22px;box-shadow:0 28px 60px #0009,inset 0 3px 5px #fffb,inset 0 -10px 16px #713f1255}
+.board-svg{border:3px solid #fff7d6;border-radius:16px;box-shadow:0 20px 34px #0007,inset 0 0 0 2px #ffffffcc}
+.board-svg .token-piece{filter:drop-shadow(0 5px 4px #00000055) saturate(1.25)}
+.board-svg .token-moving{transition:transform 160ms cubic-bezier(.34,1.45,.64,1)}
+.gold-pulse-ring{transform-box:fill-box;transform-origin:center;animation:goldPulse 1.05s ease-out infinite;filter:drop-shadow(0 0 6px #ffd54f)}
+@keyframes goldPulse{0%{transform:scale(.78);opacity:1}70%{transform:scale(1.28);opacity:.25}100%{transform:scale(1.38);opacity:0}}
+.capture-burst{transform-box:fill-box;transform-origin:center;animation:captureBurst .85s ease-out both}
+@keyframes captureBurst{0%{transform:scale(.35);opacity:1}55%{transform:scale(1.25);opacity:1}100%{transform:scale(1.65);opacity:0}}
+.capture-ghost{filter:drop-shadow(0 10px 8px #0007) saturate(1.3);opacity:.96}
+.turn-banner{transition:border-color .35s ease,box-shadow .35s ease}
+.score-row{border-radius:13px;box-shadow:0 6px 16px #0003}
+.score-row.is-turn{outline:2px solid #ffd54f;background:linear-gradient(120deg,#fff7d6,#fde68a)}
+.primary-btn{background:linear-gradient(120deg,#7c3aed,#db2777);border-radius:13px;box-shadow:0 10px 24px #db277755}
+.board-3d-stage{background:radial-gradient(120% 100% at 50% 0%,#26306e 0%,#0d1230 72%);border:2px solid #d4af37;border-radius:18px}
+@media(prefers-reduced-motion:reduce){.gold-pulse-ring,.capture-burst{animation:none}}

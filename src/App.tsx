@@ -32,7 +32,7 @@ function createPlayers(count:number,mode:Mode,names:string[]):Player[]{
  const colors:Color[]=count===2?["red","yellow"]:count===3?["red","green","yellow"]:COLORS;
  return colors.map((color,index)=>({color,name:mode==="ai"&&index>0?"Computer":(names[index]?.trim()||"Player "+(index+1)),ai:mode==="ai"&&index>0,tokens:Array.from({length:4},()=>({progress:-1}))}));
 }
-function Board(props:{players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(i:number)=>void;animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;view:"2d"|"3d";onSwitchTo2D:()=>void}){return props.view==="3d"?<ThreeBoard {...props}/>:<TwoDBoard {...props}/>;}
+function Board(props:{players:Player[];turn:number;choices:number[];dice:number|null;lastDice:number|null;rolling:boolean;canRoll:boolean;onRoll:()=>void;onMove:(i:number)=>void;animatedToken:{playerIndex:number;tokenIndex:number;pos:[number,number]}|null;captureFx:{pos:[number,number];key:number}|null;captureGhosts:{color:Player["color"];pos:[number,number];spin:number}[];view:"2d"|"3d";onSwitchTo2D:()=>void}){return props.view==="3d"?<ThreeBoard {...props}/>:<TwoDBoard {...props}/>;}
 function getRoomFromUrl(): string{
  try{
   const code=new URLSearchParams(window.location.search).get("room")||"";
@@ -184,7 +184,7 @@ export default function App(){
   }
   saveUploadQueue(remaining);
  };
- const [dice,setDice]=useState<number|null>(null),[lastDice,setLastDice]=useState<number|null>(null),[choices,setChoices]=useState<number[]>([]),[autoMoveIndex,setAutoMoveIndex]=useState<number|null>(null),[message,setMessage]=useState("Roll the dice to begin.");const [animatedToken,setAnimatedToken]=useState<{playerIndex:number;tokenIndex:number;pos:[number,number]}|null>(null);
+ const [dice,setDice]=useState<number|null>(null),[lastDice,setLastDice]=useState<number|null>(null),[choices,setChoices]=useState<number[]>([]),[autoMoveIndex,setAutoMoveIndex]=useState<number|null>(null),[message,setMessage]=useState("Roll the dice to begin.");const [animatedToken,setAnimatedToken]=useState<{playerIndex:number;tokenIndex:number;pos:[number,number]}|null>(null);const [captureFx,setCaptureFx]=useState<{pos:[number,number];key:number}|null>(null);const [captureGhosts,setCaptureGhosts]=useState<{color:Player["color"];pos:[number,number];spin:number}[]>([]);
  // Phase 1 (A3) — online turn timer: epoch ms when the current turn started
  // (set by the server / stamped into every state sync), plus the countdown
  // shown in the turn banner. turnStartedAtRef mirrors the state so the
@@ -325,6 +325,7 @@ export default function App(){
    }
    tokenMoveTimer.current=window.setTimeout(()=>{
     setAnimatedToken(null);
+    const finishMove=()=>{
     setPlayers(result.players);
     playSound(result.captured>0?"capture":"move");
     if(winner(result.players[turn])){
@@ -351,6 +352,21 @@ export default function App(){
      return;
     }
     nextTurn(result.players);
+    };
+    if(result.captured>0){
+     const landPos=tokenPosition(current.color,{progress:originalProgress===-1?0:originalProgress+rolled},tokenIndex);
+     setCaptureFx({pos:landPos,key:Date.now()});
+     const ghosts=result.players.flatMap((player,pi)=>player.tokens.map((token,ti)=>({player,pi,ti,token})).filter(({pi,ti,token})=>pi!==turn&&token.progress===-1&&players[pi].tokens[ti].progress!==-1).map(({player,ti})=>({color:player.color,from:tokenPosition(player.color,players[result.players.indexOf(player)].tokens[ti],ti),to:(()=>{const spot=tokenPosition(player.color,{progress:-1},ti);return [spot[0]-0.5,spot[1]-0.5] as [number,number];})()})));
+     const ghostStart=Date.now();
+     const ghostTick=()=>{
+      const t=Math.min(1,(Date.now()-ghostStart)/650);
+      const ease=1-Math.pow(1-t,3);
+      setCaptureGhosts(ghosts.map(g=>({color:g.color,pos:[g.from[0]+(g.to[0]-g.from[0])*ease,g.from[1]+(g.to[1]-g.from[1])*ease-Math.sin(t*Math.PI)*1.6] as [number,number],spin:t*320})));
+      if(t<1){tokenMoveTimer.current=window.setTimeout(ghostTick,30);return;}
+      setCaptureGhosts([]);setCaptureFx(null);finishMove();
+     };
+     ghostTick();
+    }else finishMove();
    },175);
   };
   setChoices([]);
@@ -566,12 +582,12 @@ export default function App(){
    </div>}
    <div className="game-heading"><button className="back-btn" onClick={backToSetup}>← Setup</button><div className="game-heading-actions"><div className="board-view-switch" role="group" aria-label="Board view"><button type="button" className={boardView==="2d"?"selected":""} aria-pressed={boardView==="2d"} onClick={()=>setBoardView("2d")}>2D</button><button type="button" className={boardView==="3d"?"selected":""} aria-pressed={boardView==="3d"} onClick={()=>setBoardView("3d")}>3D</button></div>{mode==="online"?<><button className="back-btn" onClick={backToSetup} disabled={onlineBusy}>🚪 Leave</button>{(onlineIndex===0||hostDeparted)&&<button className="back-btn" onClick={()=>void requestOnlineReset()} disabled={onlineBusy||resetRequest?.status==="pending"}>↻ Request Reset</button>}</>:<button className="back-btn" onClick={()=>resetGame()}>↻ Restart</button>}</div></div>
    <div className="game-status">
-    <div className="turn-banner"><i className="turn-dot" style={{background:current?PALETTE[current.color]:"#8a9187"}} aria-hidden="true"/><div><span className="turn-label">{champion?"GAME OVER":"CURRENT TURN"}</span><strong>{champion?champion+" wins the game!":current?current.name+"’s turn":"Your turn"}</strong></div>{sixStreak>0&&!champion&&<span className="turn-dice six-streak" title="Consecutive sixes — three in a row forfeits the turn">🔥 6 ×{sixStreak}</span>}{mode==="ai"&&<span className="turn-dice ai-chip" title="AI difficulty">🤖 {aiDifficulty==="easy"?"Easy":aiDifficulty==="hard"?"Hard":"Medium"}</span>}{(dice??lastDice)!==null&&<span className="turn-dice">🎲 {dice??lastDice}</span>}{mode==="online"&&started&&!champion&&turnSecondsLeft!==null&&<span className={"turn-timer"+(turnSecondsLeft<=10?" is-low":"")} title="Time left for this turn">⏱ {turnSecondsLeft}s</span>}</div>
+    <div className="turn-banner" style={{borderColor:current?PALETTE[current.color]:undefined,boxShadow:current?`0 10px 30px ${PALETTE[current.color]}55,inset 0 0 0 1px ${PALETTE[current.color]}66`:undefined}}><i className="turn-dot" style={{background:current?PALETTE[current.color]:"#8a9187"}} aria-hidden="true"/><div><span className="turn-label">{champion?"GAME OVER":"CURRENT TURN"}</span><strong>{champion?champion+" wins the game!":current?current.name+"’s turn":"Your turn"}</strong></div>{sixStreak>0&&!champion&&<span className="turn-dice six-streak" title="Consecutive sixes — three in a row forfeits the turn">🔥 6 ×{sixStreak}</span>}{mode==="ai"&&<span className="turn-dice ai-chip" title="AI difficulty">🤖 {aiDifficulty==="easy"?"Easy":aiDifficulty==="hard"?"Hard":"Medium"}</span>}{(dice??lastDice)!==null&&<span className="turn-dice">🎲 {dice??lastDice}</span>}{mode==="online"&&started&&!champion&&turnSecondsLeft!==null&&<span className={"turn-timer"+(turnSecondsLeft<=10?" is-low":"")} title="Time left for this turn">⏱ {turnSecondsLeft}s</span>}</div>
     <p className="game-message" role="status" aria-live="polite">{message}</p>
     <div className="score-list">{players.map((player,index)=><div className={"score-row"+(index===turn&&!champion?" is-turn":"")+(player.departed?" is-left":"")} key={player.color}><i style={{background:PALETTE[player.color]}} aria-hidden="true"/><span>{player.name}</span>{player.departed&&<small className="score-left">left</small>}<span className="score-dots">{player.tokens.map((token,tokenIndex)=><b key={tokenIndex} className={token.progress===56?"done":""}>●</b>)}</span><small>{playerProgressPercent(player)}% · {player.tokens.filter(token=>token.progress===56).length}/4 home</small></div>)}</div>
     <p className="game-progress" aria-live="polite">Game progress: {gameProgressPercent(players)}% — each token counts its journey from base (0%) to the centre (100%).</p>
    </div>
-   <div className="game-layout"><div className="board-frame"><Board view={boardView} players={players} turn={turn} choices={mode==="online"&&(!onlineSeatIndices.includes(turn)||resetRequest?.status==="pending")?[]:choices} dice={dice} lastDice={lastDice} rolling={busy} canRoll={started&&dice===null&&!busy&&!champion&&!passPending&&!current?.ai&&resetRequest?.status!=="pending"&&(mode!=="online"||onlineSeatIndices.includes(turn))} onRoll={()=>void rollDice()} onMove={moveSelected} animatedToken={animatedToken} onSwitchTo2D={()=>setBoardView("2d")}/></div>
+   <div className="game-layout"><div className="board-frame"><Board view={boardView} players={players} turn={turn} choices={mode==="online"&&(!onlineSeatIndices.includes(turn)||resetRequest?.status==="pending")?[]:choices} dice={dice} lastDice={lastDice} rolling={busy} canRoll={started&&dice===null&&!busy&&!champion&&!passPending&&!current?.ai&&resetRequest?.status!=="pending"&&(mode!=="online"||onlineSeatIndices.includes(turn))} onRoll={()=>void rollDice()} onMove={moveSelected} animatedToken={animatedToken} captureFx={captureFx} captureGhosts={captureGhosts} onSwitchTo2D={()=>setBoardView("2d")}/></div>
     
    </div>
   </section>}
