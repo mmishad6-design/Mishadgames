@@ -9,7 +9,7 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
  const faceLayout:Record<number,{top:number;side:number}>={1:{top:2,side:3},2:{top:1,side:4},3:{top:1,side:5},4:{top:2,side:6},5:{top:3,side:1},6:{top:4,side:2}};
  const faceDots=(value:number)=>DICE_DOTS[value].map(([x,y])=>[x/14,y/14] as [number,number]);
  const pieces=players.flatMap((player,playerIndex)=>player.tokens.map((token,tokenIndex)=>({player,playerIndex,tokenIndex,pos:animatedToken?.playerIndex===playerIndex&&animatedToken.tokenIndex===tokenIndex?animatedToken.pos:tokenPosition(player.color,token,tokenIndex),animating:animatedToken?.playerIndex===playerIndex&&animatedToken.tokenIndex===tokenIndex})));
- return <svg className="board-svg" viewBox="0 0 600 600" role="img" aria-label="Classic Ludo board">
+ return <svg className="board-svg" viewBox="-20 -20 640 640" role="img" aria-label="Classic Ludo board">
   <defs>
    <linearGradient id="homeDiceFace" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stopColor="#ffffff"/><stop offset=".58" stopColor="#fffefa"/><stop offset="1" stopColor="#e9e4d8"/></linearGradient>
    <radialGradient id="homeDicePip" cx="28%" cy="24%" r="78%"><stop offset="0" stopColor="#49665b"/><stop offset=".42" stopColor="#244a3e"/><stop offset="1" stopColor="#102c23"/></radialGradient>
@@ -19,20 +19,33 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
    <radialGradient id="tokenYellow" cx="28%" cy="22%" r="78%"><stop offset="0" stopColor="#fff0a8"/><stop offset=".35" stopColor="#f2c64e"/><stop offset="1" stopColor="#b47a20"/></radialGradient>
    <radialGradient id="tokenBlue" cx="28%" cy="22%" r="78%"><stop offset="0" stopColor="#b6dcff"/><stop offset=".35" stopColor="#5b9ddd"/><stop offset="1" stopColor="#28578e"/></radialGradient>
    <linearGradient id="homeRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ff7a6b"/><stop offset=".55" stopColor="#ef4444"/><stop offset="1" stopColor="#b91c1c"/></linearGradient><linearGradient id="homeGreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4ade80"/><stop offset=".55" stopColor="#22c55e"/><stop offset="1" stopColor="#15803d"/></linearGradient><linearGradient id="homeYellow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fde047"/><stop offset=".55" stopColor="#facc15"/><stop offset="1" stopColor="#d97706"/></linearGradient><linearGradient id="homeBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#60a5fa"/><stop offset=".55" stopColor="#3b82f6"/><stop offset="1" stopColor="#1d4ed8"/></linearGradient><filter id="token3dShadow" x="-60%" y="-60%" width="220%" height="240%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.8"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".42"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <linearGradient id="goldFrame" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffe9a8"/><stop offset=".28" stopColor="#e8c15a"/><stop offset=".55" stopColor="#b8860b"/><stop offset=".8" stopColor="#f2d27c"/><stop offset="1" stopColor="#8a5f08"/></linearGradient>
+   <linearGradient id="creamSlab" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fffaf0"/><stop offset=".6" stopColor="#fdf3da"/><stop offset="1" stopColor="#f3e3bc"/></linearGradient>
+   <linearGradient id="cellFace" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffffff"/><stop offset=".55" stopColor="#fffdf4"/><stop offset="1" stopColor="#f1e7cd"/></linearGradient>
+   <radialGradient id="wellShade" cx="50%" cy="42%" r="65%"><stop offset="0" stopColor="#fffdf6"/><stop offset=".72" stopColor="#f4ead2"/><stop offset="1" stopColor="#dcc9a0"/></radialGradient>
+   <filter id="slabShadow" x="-8%" y="-8%" width="116%" height="120%"><feGaussianBlur in="SourceAlpha" stdDeviation="7"/><feOffset dy="9"/><feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
-  <rect width="600" height="600" fill="var(--board-surface)"/>
+  <g filter="url(#slabShadow)"><rect x="-18" y="-18" width="636" height="636" rx="34" fill="url(#goldFrame)"/></g>
+  <rect x="-18" y="-18" width="636" height="636" rx="34" fill="none" stroke="#fff3c4" strokeWidth="2.5"/>
+  <rect x="-7" y="-7" width="614" height="614" rx="25" fill="url(#creamSlab)" stroke="#a87c14" strokeWidth="2"/>
+  <rect width="600" height="600" fill="url(#creamSlab)"/>
   {COLORS.map(color=>{const base=BASES[color];return <g key={color}>
-   <rect x={base.x*40+3} y={base.y*40+3} width="234" height="234" rx="26" fill={`url(#home${color[0].toUpperCase()+color.slice(1)})`} stroke="#ffffff" strokeWidth="3"/>
-   <rect x={base.x*40+34} y={base.y*40+34} width="172" height="172" rx="22" fill="#fffdf7" stroke="#ffffff" strokeWidth="5"/>
-   {BASE_SPOTS[color].map(([x,y],index)=><circle key={index} cx={x*40} cy={y*40} r="25" fill={PALETTE[color]} stroke="#d7d2c5" strokeWidth="3"/>)}
+   <rect x={base.x*40+5} y={base.y*40+9} width="234" height="234" rx="28" fill="#7c5a10" opacity=".35"/>
+   <rect x={base.x*40+3} y={base.y*40+3} width="234" height="234" rx="28" fill={`url(#home${color[0].toUpperCase()+color.slice(1)})`} stroke="#fff7d6" strokeWidth="3"/>
+   <rect x={base.x*40+12} y={base.y*40+12} width="216" height="216" rx="23" fill="none" stroke="#ffffff" strokeOpacity=".55" strokeWidth="2"/>
+   <rect x={base.x*40+34} y={base.y*40+34} width="172" height="172" rx="24" fill="url(#creamSlab)" stroke="#e7d9b8" strokeWidth="3"/>
+   <rect x={base.x*40+40} y={base.y*40+40} width="160" height="160" rx="20" fill="none" stroke="#cbb887" strokeOpacity=".6" strokeWidth="1.6"/>
+   {BASE_SPOTS[color].map(([x,y],index)=><g key={index}><circle cx={x*40} cy={y*40+2} r="26" fill="#b49b62" opacity=".45"/><circle cx={x*40} cy={y*40} r="26" fill="url(#wellShade)" stroke={PALETTE[color]} strokeWidth="5"/><circle cx={x*40} cy={y*40} r="19" fill="none" stroke="#8a6d1f" strokeOpacity=".28" strokeWidth="2"/></g>)}
   </g>})}
   {TRACK.map(([x,y],index)=><g key={index}>
-   <rect x={x*40} y={y*40} width="40" height="40" fill={SAFE.has(index)?"var(--board-safe)":"var(--board-surface)"} stroke="#b8b9af" strokeWidth="1.2"/>
-   {SAFE.has(index)&&<text x={x*40+20} y={y*40+26} textAnchor="middle" fontSize="21" fontWeight="900" fill="#d9a521">✦</text>}
-   {Object.entries(START).some(([,start])=>start===index)&&<rect x={x*40+3} y={y*40+3} width="34" height="34" fill={PALETTE[Object.keys(START).find(key=>START[key as Color]===index) as Color]} opacity=".9"/>}
+   <rect x={x*40+1.6} y={y*40+2.6} width="36.8" height="36.8" rx="7" fill="#c9b887" opacity=".55"/>
+   <rect x={x*40+1.6} y={y*40+1.2} width="36.8" height="36.8" rx="7" fill={SAFE.has(index)?"#fef3c7":"url(#cellFace)"} stroke="#d8cfb4" strokeWidth="1.4"/>
+   <path d={`M${x*40+7} ${y*40+5.5} H${x*40+33}`} stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" opacity=".85"/>
+   {SAFE.has(index)&&<text x={x*40+20} y={y*40+27} textAnchor="middle" fontSize="22" fontWeight="900" fill="#d9a521" stroke="#fff7d6" strokeWidth=".8">✦</text>}
+   {Object.entries(START).some(([,start])=>start===index)&&<><rect x={x*40+4} y={y*40+3.6} width="32" height="32" rx="6" fill={`url(#home${(()=>{const c=Object.keys(START).find(key=>START[key as Color]===index) as Color;return c[0].toUpperCase()+c.slice(1)})()})`} stroke="#fff7d6" strokeWidth="1.6"/><path d={`M${x*40+9} ${y*40+7.5} H${x*40+31}`} stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity=".55"/></>}
   </g>)}
-  {Object.entries(HOME_LANES).map(([color,cells])=>cells.map(([x,y],index)=><rect key={color+index} x={x*40} y={y*40} width="40" height="40" fill={PALETTE[color as Color]} stroke="#b8b9af" strokeWidth="1.2"/>))}
-  <g stroke="#283b36" strokeWidth="1.5"><path d="M240 240H360V360H240Z" fill="#fffdf7"/><path d="M240 240L300 300L240 360Z" fill={PALETTE.red}/><path d="M240 240L360 240L300 300Z" fill={PALETTE.green}/><path d="M360 240L360 360L300 300Z" fill={PALETTE.yellow}/><path d="M240 360L360 360L300 300Z" fill={PALETTE.blue}/></g>
+  {Object.entries(HOME_LANES).map(([color,cells])=>cells.map(([x,y],index)=><g key={color+index}><rect x={x*40+1.6} y={y*40+2.6} width="36.8" height="36.8" rx="7" fill="#7c5a10" opacity=".35"/><rect x={x*40+1.6} y={y*40+1.2} width="36.8" height="36.8" rx="7" fill={`url(#home${color[0].toUpperCase()+color.slice(1)})`} stroke="#fff7d6" strokeWidth="1.4"/><path d={`M${x*40+7} ${y*40+5.5} H${x*40+33}`} stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" opacity=".5"/></g>))}
+  <g><rect x="236" y="236" width="128" height="128" rx="10" fill="url(#goldFrame)"/><g stroke="#d4af37" strokeWidth="3" strokeLinejoin="round"><path d="M240 240H360V360H240Z" fill="#fffdf7"/><path d="M240 240L300 300L240 360Z" fill="url(#homeRed)"/><path d="M240 240L360 240L300 300Z" fill="url(#homeGreen)"/><path d="M360 240L360 360L300 300Z" fill="url(#homeYellow)"/><path d="M240 360L360 360L300 300Z" fill="url(#homeBlue)"/></g><path d="M252 252L292 292M348 252L308 292" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" opacity=".28"/><circle cx="300" cy="300" r="7" fill="url(#goldFrame)" stroke="#fff7d6" strokeWidth="1.6"/></g>
   {COLORS.map(color=>{const base=BASES[color];const playerName=players.find(player=>player.color===color)?.name||COLOR_NAMES[color];const nameSize=playerName.length>16?11:playerName.length>11?12.5:14;return <g key={color}>
    <text x={base.x*40+120} y={base.y*40+23} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={nameSize} fontWeight="700" letterSpacing=".2" fill={color==="yellow"?"#26372f":"#ffffff"}>{playerName}</text>
    {players[turn]?.color===color&&<g pointerEvents="none">
@@ -53,7 +66,7 @@ export default function TwoDBoard({players,turn,choices,dice,lastDice,rolling,ca
     <ellipse cy="9" rx="13.5" ry="5.5" fill="#14231d" opacity=".42"/>
     <g filter="url(#token3dShadow)">
      <path d="M-13 1 C-13 5 -8 8 0 8 C8 8 13 5 13 1 L11 -3 L-11 -3 Z" fill="#493b2d" opacity=".72"/>
-     <ellipse cy="0" rx="13" ry="5.5" fill={PALETTE[piece.player.color]} stroke="#6c5740" strokeWidth="1"/>
+     <ellipse cy="0" rx="13.5" ry="5.8" fill={PALETTE[piece.player.color]} stroke="#d4af37" strokeWidth="2"/><ellipse cy="-3.5" rx="8.5" ry="3" fill="none" stroke="#ffd54f" strokeWidth="1.8" opacity=".9"/>
      <path d="M-10 0 C-10 -7 -7 -13 -6 -18 C-5 -23 -4 -27 0 -28 C4 -27 5 -23 6 -18 C7 -13 10 -7 10 0 C7 3 -7 3 -10 0Z" fill={PALETTE[piece.player.color]} stroke="#604b37" strokeWidth="1.1"/>
      <path d="M-7 -4 C-6 -12 -4 -18 -3 -22 C-2 -25 0 -26 2 -25 C-1 -17 -1 -8 0 -3Z" fill="#ffffff" opacity=".16"/>
      <ellipse cy="-25" rx="7.8" ry="7.2" fill={`url(#token${piece.player.color[0].toUpperCase()+piece.player.color.slice(1)})`} stroke="#fff5df" strokeWidth="1.5"/>
